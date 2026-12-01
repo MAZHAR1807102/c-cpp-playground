@@ -140,3 +140,23 @@ body.gitopen header .hright label.f{display:none}
 .grepos i{font-style:normal; font-size:.72rem; color:var(--warn)}
 .grepos small{color:var(--muted); font-size:.78rem}
 #gFind{width:100%; box-sizing:border-box}
+
+/* Files tab: file manager */
+.gftool{display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin:2px 0 8px}
+.gftool .btn{padding:4px 9px}
+.gftool input{flex:1; min-width:120px}
+.gtree{outline:none}
+.gtree li{display:flex; align-items:center; gap:4px}
+.gtree li .gnm{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.gtree li .gk{margin-left:4px}
+.gtree li .gx{opacity:0}
+.gtree li:hover .gx,.gtree li.sel .gx{opacity:1}
+.gtree li.sel{background:color-mix(in oklab,var(--accent) 16%,var(--surface))}
+.gtree:focus li.sel{outline:1px solid color-mix(in oklab,var(--accent) 55%,transparent); outline-offset:-1px}
+.gtree li.groot{font-weight:700; padding-left:6px}
+.gtree li.drop{background:color-mix(in oklab,var(--ok) 22%,var(--surface)); outline:1px dashed var(--ok); outline-offset:-1px}
+.gtree li.skipped{color:var(--muted); font-style:italic}
+.gtree li[draggable="true"]{cursor:pointer}
+.gmenu button small{font-size:.72rem}
+.gmenu button.kb{flex-direction:row; justify-content:space-between; align-items:center}
+.gmenu kbd{margin-left:16px}

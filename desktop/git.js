@@ -77,6 +77,28 @@ module.exports = function setupGit({ ipcMain, app, dialog, shell, safeStorage, g
     return full;
   }
   const relOf = full => path.relative(dir, full).split(path.sep).join('/');
+  // names that work on Windows, macOS and Linux; never inside .git
+  const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
+  function safeTarget(base, name) {
+    name = String(name || '').trim();
+    if (!name || name === '.' || name === '..' || name.length > 255 || /[\\/:*?"<>|\x00-\x1f]/.test(name) || /[. ]$/.test(name) || RESERVED.test(name))
+      throw new Error('That name cannot be used. Avoid \\ / : * ? " < > | and a dot or space at the end.');
+    const full = path.join(base, name);
+    inRepo(relOf(full));
+    if (relOf(full).split('/')[0] === '.git') throw new Error('The .git folder is managed by Git.');
+    return full;
+  }
+  function existing(rel) {
+    const full = inRepo(rel);
+    if (full === dir) throw new Error('This is the repository folder itself.');
+    if (relOf(full).split('/')[0] === '.git') throw new Error('The .git folder is managed by Git.');
+    if (!fs.existsSync(full)) throw new Error('It no longer exists. Refresh the list.');
+    return full;
+  }
+  function moveOnDisk(from, to) {
+    try { fs.renameSync(from, to); }
+    catch (e) { if (e.code !== 'EXDEV') throw e; fs.cpSync(from, to, { recursive: true }); fs.rmSync(from, { recursive: true, force: true }); }
+  }
   const G = extra => ({ fs, dir: need(), cache, ...extra });
   async function author() {
     const s = settings();
@@ -120,6 +142,8 @@ module.exports = function setupGit({ ipcMain, app, dialog, shell, safeStorage, g
   }
   async function status() {
     const d = need();
+    // a plain folder (not a repository yet): the Files tab still works, and the panel offers "Make it a repository"
+    if (!fs.existsSync(path.join(d, '.git'))) return { dir: d, name: path.basename(d), notRepo: true, branch: null, detached: false, empty: true, remote: null, ahead: 0, behind: 0, tracking: false, files: [], merging: false, conflicts: [] };
     const rows = await git.statusMatrix({ fs, dir: d, cache });
     const files = [];
     for (const [p, h, w, s] of rows) {
@@ -286,7 +310,12 @@ module.exports = function setupGit({ ipcMain, app, dialog, shell, safeStorage, g
       ents.sort((a, b) => (b.isDirectory() - a.isDirectory()) || a.name.localeCompare(b.name));
       for (const e of ents) {
         if (out.length >= limit) return;
-        if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) { out.push({ path: rel + e.name, dir: true }); walk(path.join(d, e.name), rel + e.name + '/'); } }
+        if (e.isDirectory()) {
+          if (e.name === '.git') continue;
+          // build output and package folders are listed but not opened (they can hold thousands of files)
+          if (SKIP_DIRS.has(e.name)) { out.push({ path: rel + e.name, dir: true, skipped: true }); continue; }
+          out.push({ path: rel + e.name, dir: true }); walk(path.join(d, e.name), rel + e.name + '/');
+        }
         else if (e.isFile()) out.push({ path: rel + e.name, dir: false });
       }
     })(root, '');
@@ -514,6 +543,53 @@ module.exports = function setupGit({ ipcMain, app, dialog, shell, safeStorage, g
       return true;
     },
     files: async () => listFiles(need()),
+    'fs-create': async ({ parent, name, folder, content }) => {
+      const base = parent ? inRepo(parent) : need();
+      const full = safeTarget(base, name);
+      if (fs.existsSync(full)) throw new Error(`"${name}" already exists here.`);
+      if (folder) fs.mkdirSync(full, { recursive: true });
+      else { fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, typeof content === 'string' ? content : '', { flag: 'wx' }); }
+      return { path: relOf(full), full };
+    },
+    'fs-rename': async ({ path: p, name }) => {
+      const from = existing(p);
+      const to = safeTarget(path.dirname(from), name);
+      if (to === from) return { from, to, path: relOf(to) };
+      // a change of case only (Main.java -> main.java) is a real rename on Windows and macOS
+      if (fs.existsSync(to) && to.toLowerCase() !== from.toLowerCase()) throw new Error(`"${name}" already exists here.`);
+      moveOnDisk(from, to);
+      return { from, to, path: relOf(to) };
+    },
+    'fs-move': async ({ path: p, to: destRel }) => {
+      const from = existing(p);
+      const destDir = destRel ? inRepo(destRel) : need();
+      if (!fs.existsSync(destDir) || !fs.statSync(destDir).isDirectory()) throw new Error('Drop it on a folder.');
+      if (destDir === from || destDir.startsWith(from + path.sep)) throw new Error('A folder cannot be moved into itself.');
+      const to = path.join(destDir, path.basename(from));
+      if (to === from) return { from, to, path: relOf(to) };
+      if (fs.existsSync(to)) throw new Error(`"${path.basename(from)}" already exists in that folder.`);
+      moveOnDisk(from, to);
+      return { from, to, path: relOf(to) };
+    },
+    'fs-duplicate': async ({ path: p }) => {
+      const from = existing(p), dirn = path.dirname(from), ext = fs.statSync(from).isDirectory() ? '' : path.extname(from);
+      const stem = path.basename(from, ext);
+      let to, i = 1;
+      do { to = path.join(dirn, `${stem} copy${i > 1 ? ' ' + i : ''}${ext}`); i++; } while (fs.existsSync(to));
+      fs.cpSync(from, to, { recursive: true, errorOnExist: true });
+      return { path: relOf(to), full: to };
+    },
+    'fs-delete': async ({ paths }) => {
+      let trashed = true;
+      for (const p of paths || []) {
+        const full = existing(p);
+        // to the Recycle Bin / Trash when the system allows it, so a mistake can be undone
+        try { if (process.env.PLAYGROUND_TEST_NO_TRASH) throw new Error('tests delete directly'); await shell.trashItem(full); }
+        catch (_) { fs.rmSync(full, { recursive: true, force: true }); trashed = false; }
+      }
+      return { trashed };
+    },
+    'fs-reveal': async ({ path: p }) => { shell.showItemInFolder(p ? existing(p) : need()); return true; },
     read: async ({ path: p }) => {
       const full = inRepo(p), st = fs.statSync(full);
       if (st.size > MAX_TEXT) throw new Error('This file is larger than 2 MB.');

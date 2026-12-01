@@ -1774,7 +1774,23 @@ print("best:", best[0])
         return true;
       },
       onSaved: fn => savedHooks.push(fn),
-      onOpened: fn => openedHooks.push(fn)
+      onOpened: fn => openedHooks.push(fn),
+      // the file (or a folder holding it) was renamed or moved: keep editing it at its new place
+      moved(from, to) {
+        if (!path) return;
+        const sep = from.includes('\\') ? '\\' : '/';
+        if (path === from) path = to;
+        else if (path.startsWith(from + sep)) path = to + path.slice(from.length);
+        else return;
+        update();
+      },
+      // the file (or its folder) was deleted: keep the text, which now has to be saved somewhere to keep it
+      removed(p) {
+        if (!path) return;
+        const sep = p.includes('\\') ? '\\' : '/';
+        if (path !== p && !path.startsWith(p + sep)) return;
+        path = null; saved = null; update();
+      }
     };
     async function doNew() {
       if (!(await D.discardOk())) return;

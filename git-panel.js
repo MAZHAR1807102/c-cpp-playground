@@ -13,7 +13,7 @@
   const BRANCH_ICON = '<svg class="gico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="7" r="2.2"/><path d="M6 7.2v9.6M18 9.2c0 5-12 3.5-12 7.6"/></svg>';
   const KIND = { modified: ['M', 'modified'], added: ['A', 'added'], deleted: ['D', 'deleted'], untracked: ['U', 'new file'] };
   const TABS = [['changes', 'Changes'], ['history', 'History'], ['branches', 'Branches'], ['files', 'Files'], ['settings', 'Settings']];
-  const S = { state: null, st: null, tab: 'changes', sel: null, log: null, logSel: null, br: null, files: null, open: new Set(), msg: '', msgKind: '', busy: '', progress: '' };
+  const S = { state: null, st: null, tab: 'changes', sel: null, log: null, logSel: null, br: null, files: null, open: new Set(), fsel: null, filter: '', msg: '', msgKind: '', busy: '', progress: '' };
   let exam = false;
 
   /* ---------- talking to the app ---------- */
@@ -123,7 +123,7 @@
   function repoView() {
     const st = S.st;
     if (!st) return '';
-    const isRepo = st.branch !== null || st.detached || !st.empty || st.files.length;
+    const isRepo = !st.notRepo;
     const sync = st.remote
       ? `<button type="button" class="btn gsync" data-a="sync" title="${st.tracking ? `Pull ${st.behind} and push ${st.ahead} commit(s)` : 'Push this branch to ' + esc(st.remote)}">${st.behind ? '↓' + st.behind + ' ' : ''}${st.ahead || !st.tracking ? '↑' + (st.ahead || '') + ' ' : ''}${!st.behind && !st.ahead && st.tracking ? '✓ In sync' : st.behind ? 'Pull' : 'Push'}</button>`
       : `<button type="button" class="btn" data-a="publish" title="Create a repository on GitHub and push this one to it">Publish to GitHub</button>`;
@@ -195,23 +195,168 @@
       <div class="gsec"><h4>Tags<span class="grow"></span><button type="button" data-a="tag-here">+ New tag</button></h4><ul class="glist">${tags || '<li class="gempty">No tags.</li>'}</ul></div>
       <div class="gsec"><h4>Remotes<span class="grow"></span><button type="button" data-a="addremote">+ Add</button></h4><ul class="glist">${remotes || '<li class="gempty">No remote. Use Publish to GitHub, or add one.</li>'}</ul></div>`;
   }
+  /* ---------- Files tab: a small file manager for the open folder ---------- */
   function filesView() {
     const F = S.files;
     if (!F) return '<p class="gempty">Loading…</p>';
+    const root = S.state.dir.split(/[\\/]/).pop();
+    return `<div class="gftool">
+        <button type="button" class="btn" data-a="fs-newfile" title="New file (in the selected folder)">+ File</button>
+        <button type="button" class="btn" data-a="fs-newfolder" title="New folder (in the selected folder)">+ Folder</button>
+        <button type="button" class="btn" data-a="fs-refresh" title="Refresh the list">⟳</button>
+        <button type="button" class="btn" data-a="fs-collapse" title="Collapse all folders">Collapse</button>
+        <button type="button" class="btn" data-a="fs-reveal" data-p="" title="Show the folder in ${/Mac/.test(navigator.platform) ? 'Finder' : 'the file manager'}">Show folder</button>
+        <input type="search" id="gFilter" placeholder="Find a file" aria-label="Find a file" value="${esc(S.filter || '')}">
+      </div>
+      <ul class="gtree" id="gTree" tabindex="0" aria-label="Files">
+        <li class="groot${S.fsel === '' ? ' sel' : ''}" data-a="fs-select" data-p="" data-dir="1" title="${esc(S.state.dir)}"><span class="tw">▾</span>${esc(root)}</li>
+        ${treeRows()}
+      </ul>${F.length >= 4000 ? '<p class="gnote">Only the first 4,000 files are listed.</p>' : ''}
+      <p class="gnote">Drag files and folders onto a folder to move them. Right-click for more. F2 renames, Delete moves to the ${/Win/.test(navigator.platform) ? 'Recycle Bin' : 'Trash'}.</p>
+      <div id="gPreview"></div>`;
+  }
+  function treeRows() {
+    const F = S.files || [];
     const changed = new Map((S.st ? S.st.files : []).map(f => [f.path, f.kind]));
+    const q = (S.filter || '').trim().toLowerCase();
     const rows = [];
     for (const f of F) {
-      const parts = f.path.split('/'), depth = parts.length - 1;
-      let shown = true;
-      for (let i = 1; i <= depth; i++) if (!S.open.has(parts.slice(0, i).join('/'))) { shown = false; break; }
-      if (!shown) continue;
-      const k = changed.get(f.path);
-      rows.push(f.dir
-        ? `<li class="gdir" style="--d:${depth}" data-a="toggledir" data-p="${esc(f.path)}"><span class="tw">${S.open.has(f.path) ? '▾' : '▸'}</span>${esc(parts[depth])}</li>`
-        : `<li class="gfile${SOURCE.test(f.path) ? '' : ' other'}" style="--d:${depth}" data-a="openfile" data-p="${esc(f.path)}" title="${SOURCE.test(f.path) ? 'Open in the editor' : 'Show the text'}"><span class="tw"></span>${esc(parts[depth])}${k ? ` <span class="gk k-${k}">${KIND[k][0]}</span>` : ''}</li>`);
+      const parts = f.path.split('/'), name = parts[parts.length - 1];
+      if (q) { if (f.dir || !f.path.toLowerCase().includes(q)) continue; }
+      else {
+        let shown = true;
+        for (let i = 1; i < parts.length; i++) if (!S.open.has(parts.slice(0, i).join('/'))) { shown = false; break; }
+        if (!shown) continue;
+      }
+      const depth = q ? 0 : parts.length;
+      const k = changed.get(f.path), sel = S.fsel === f.path ? ' sel' : '';
+      const P = esc(f.path);
+      if (f.dir) rows.push(`<li class="gdir${sel}${f.skipped ? ' skipped' : ''}" style="--d:${depth}" data-a="toggledir" data-p="${P}" data-dir="1" draggable="true" title="${P}${f.skipped ? ' (not listed: build or package folder)' : ''}"><span class="tw">${f.skipped ? '·' : S.open.has(f.path) ? '▾' : '▸'}</span><span class="gnm">${esc(name)}</span>
+        <span class="gx"><button type="button" data-a="fs-newfile" data-p="${P}" title="New file here">+</button><button type="button" data-a="fs-rename" data-p="${P}" title="Rename (F2)">✎</button><button type="button" data-a="fs-delete" data-p="${P}" title="Delete">✕</button></span></li>`);
+      else rows.push(`<li class="gfile${SOURCE.test(f.path) ? '' : ' other'}${sel}" style="--d:${depth}" data-a="openfile" data-p="${P}" draggable="true" title="${P}: ${SOURCE.test(f.path) ? 'open in the editor' : 'show the text'}"><span class="tw"></span><span class="gnm">${esc(q ? f.path : name)}</span>${k ? `<span class="gk k-${k}">${KIND[k][0]}</span>` : ''}
+        <span class="gx"><button type="button" data-a="fs-rename" data-p="${P}" title="Rename (F2)">✎</button><button type="button" data-a="fs-duplicate" data-p="${P}" title="Duplicate">⧉</button><button type="button" data-a="fs-delete" data-p="${P}" title="Delete">✕</button></span></li>`);
     }
-    return `<ul class="gtree">${rows.join('') || '<li class="gempty">The folder is empty.</li>'}</ul>${F.length >= 4000 ? '<p class="gnote">Only the first 4,000 files are listed.</p>' : ''}<div id="gPreview"></div>`;
+    if (!rows.length) rows.push(`<li class="gempty">${q ? 'No file matches.' : 'The folder is empty.'}</li>`);
+    return rows.join('');
   }
+  const isDirPath = p => p === '' || (S.files || []).some(f => f.dir && f.path === p);
+  const parentOf = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+  // where a new file goes: the folder given, else the selected folder, else the folder of the selected file
+  const targetDir = p => p != null && p !== undefined && isDirPath(p) ? p : S.fsel != null && isDirPath(S.fsel) ? S.fsel : S.fsel ? parentOf(S.fsel) : '';
+  const fullOf = rel => { const d = S.state.dir, sep = d.includes('\\') ? '\\' : '/'; return rel ? d + sep + rel.split('/').join(sep) : d; };
+  function starter(name) {
+    const m = /^([A-Za-z_]\w*)\.java$/.exec(name);
+    if (m) return `public class ${m[1]} {\n}\n`;
+    if (/\.(h|hpp)$/i.test(name)) return '#pragma once\n\n';
+    return '';
+  }
+  async function fsAction(a, p) {
+    if (a === 'fs-newfile' || a === 'fs-newfolder') {
+      const folder = a === 'fs-newfolder', parent = targetDir(p);
+      const v = await ask({ title: folder ? 'New folder' : 'New file', text: `In <b>${esc(parent || S.state.dir.split(/[\\/]/).pop())}</b>.`, fields: [{ label: 'Name', placeholder: folder ? 'e.g. src' : 'e.g. sort.cpp, Main.java, notes.md' }], ok: 'Create' });
+      if (!v || !v[0]) return;
+      const r = await call('fs-create', { parent, name: v[0], folder, content: folder ? undefined : starter(v[0]) });
+      if (!r) return;
+      if (parent) S.open.add(parent);
+      S.fsel = r.path; S.files = null;
+      await refresh();
+      if (!folder && SOURCE.test(r.path)) openFile(r.path);
+      else say((folder ? 'Folder ' : 'File ') + r.path + ' created.', 'ok');
+      return;
+    }
+    if (a === 'fs-rename') {
+      const name = p.split('/').pop();
+      const v = await ask({ title: 'Rename ' + name, fields: [{ label: 'New name', value: name }], ok: 'Rename' });
+      if (!v || !v[0] || v[0] === name) return;
+      const r = await call('fs-rename', { path: p, name: v[0] });
+      if (!r) return;
+      moved(p, r);
+      return;
+    }
+    if (a === 'fs-duplicate') {
+      const r = await call('fs-duplicate', { path: p });
+      if (r) { S.fsel = r.path; S.files = null; say('Made ' + r.path + '.', 'ok'); refresh(); }
+      return;
+    }
+    if (a === 'fs-delete') {
+      const isDir = isDirPath(p), n = isDir ? (S.files || []).filter(f => !f.dir && f.path.startsWith(p + '/')).length : 0;
+      const bin = /Win/.test(navigator.platform) ? 'Recycle Bin' : 'Trash';
+      if (!(await ask({ title: `Delete ${p.split('/').pop()}?`, text: isDir ? `The folder and the ${n} file(s) in it go to the ${bin}.` : `The file goes to the ${bin}.`, ok: 'Delete', danger: true }))) return;
+      const r = await call('fs-delete', { paths: [p] });
+      if (!r) return;
+      if (window.PGDoc) window.PGDoc.removed(fullOf(p));
+      if (S.fsel === p || (S.fsel || '').startsWith(p + '/')) S.fsel = parentOf(p);
+      S.files = null; S.sel = null;
+      say(r.trashed ? `Moved to the ${bin}.` : 'Deleted.', 'ok');
+      refresh();
+      return;
+    }
+    if (a === 'fs-reveal') return call('fs-reveal', { path: p || '' });
+    if (a === 'fs-copy' || a === 'fs-copyrel') {
+      const text = a === 'fs-copy' ? fullOf(p) : p;
+      try { await (D.copy ? D.copy(text) : navigator.clipboard.writeText(text)); say('Copied ' + text, 'ok'); } catch (_) {}
+    }
+  }
+  // after a rename or a move: the list, the selection, the open folders and the editor follow
+  function moved(oldRel, r) {
+    if (window.PGDoc) window.PGDoc.moved(r.from, r.to);
+    const swap = x => x === oldRel ? r.path : x.startsWith(oldRel + '/') ? r.path + x.slice(oldRel.length) : x;
+    S.open = new Set([...S.open].map(swap));
+    if (S.fsel != null) S.fsel = swap(S.fsel);
+    S.files = null; S.sel = null;
+    say(`${oldRel} → ${r.path}`, 'ok');
+    refresh();
+  }
+  function ctxMenu(x, y, p, isDir) {
+    const old = document.querySelector('.gmenu'); if (old) old.remove();
+    const m = document.createElement('div');
+    m.className = 'gmenu';
+    const P = esc(p), root = p === '';
+    m.innerHTML = (isDir ? '' : `<button type="button" data-a="openfile" data-p="${P}">${SOURCE.test(p) ? 'Open in the editor' : 'Show the text'}</button><hr>`)
+      + (isDir ? `<button type="button" data-a="fs-newfile" data-p="${P}">New file here…</button><button type="button" data-a="fs-newfolder" data-p="${P}">New folder here…</button><hr>` : '')
+      + (root ? '' : `<button type="button" data-a="fs-rename" data-p="${P}" class="kb">Rename…<kbd>F2</kbd></button><button type="button" data-a="fs-duplicate" data-p="${P}">Duplicate</button><button type="button" data-a="fs-delete" data-p="${P}" class="kb">Delete<kbd>Del</kbd></button><hr>`)
+      + `<button type="button" data-a="fs-copy" data-p="${P}">Copy path</button>${root ? '' : `<button type="button" data-a="fs-copyrel" data-p="${P}">Copy relative path</button>`}<button type="button" data-a="fs-reveal" data-p="${P}">Show in folder</button>`;
+    const pr = panel.getBoundingClientRect();
+    panel.appendChild(m);
+    m.style.left = Math.min(x - pr.left, pr.width - m.offsetWidth - 8) + 'px';
+    m.style.top = Math.min(y - pr.top, pr.height - m.offsetHeight - 8) + 'px';
+    setTimeout(() => document.addEventListener('click', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
+  }
+  // drag and drop, right-click, the filter and the keys of the file tree
+  panel.addEventListener('dragstart', e => { const li = e.target.closest && e.target.closest('.gtree li[draggable]'); if (!li) return; e.dataTransfer.setData('text/x-gpath', li.dataset.p); e.dataTransfer.effectAllowed = 'move'; });
+  const dropTarget = e => { const li = e.target.closest && e.target.closest('.gtree li'); return li && (li.dataset.dir === '1' && !li.classList.contains('skipped') ? li : li.closest('.gtree') && li.dataset.p != null && !li.dataset.dir ? panel.querySelector(`.gtree li[data-p="${CSS.escape(parentOf(li.dataset.p))}"][data-dir]`) : null); };
+  panel.addEventListener('dragover', e => {
+    if (!e.dataTransfer.types.includes('text/x-gpath')) return;
+    const t = dropTarget(e);
+    panel.querySelectorAll('.gtree li.drop').forEach(x => x !== t && x.classList.remove('drop'));
+    if (t) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; t.classList.add('drop'); }
+  });
+  panel.addEventListener('dragleave', e => { if (!panel.contains(e.relatedTarget)) panel.querySelectorAll('.gtree li.drop').forEach(x => x.classList.remove('drop')); });
+  panel.addEventListener('drop', async e => {
+    const from = e.dataTransfer.getData('text/x-gpath'), t = dropTarget(e);
+    panel.querySelectorAll('.gtree li.drop').forEach(x => x.classList.remove('drop'));
+    if (from == null || !t) return;
+    e.preventDefault();
+    const to = t.dataset.p;
+    if (to === parentOf(from) || to === from) return;
+    const r = await call('fs-move', { path: from, to });
+    if (r) { if (to) S.open.add(to); moved(from, r); }
+  });
+  panel.addEventListener('contextmenu', e => {
+    const li = e.target.closest('.gtree li[data-p]');
+    if (!li) return;
+    e.preventDefault();
+    S.fsel = li.dataset.p;
+    panel.querySelectorAll('.gtree li.sel').forEach(x => x.classList.remove('sel')); li.classList.add('sel');
+    ctxMenu(e.clientX, e.clientY, li.dataset.p, li.dataset.dir === '1');
+  });
+  panel.addEventListener('input', e => { if (e.target.id === 'gFilter') { S.filter = e.target.value; const t = $('gTree'); if (t) t.innerHTML = t.firstElementChild.outerHTML + treeRows(); } });
+  panel.addEventListener('keydown', e => {
+    if (!e.target.closest || !e.target.closest('#gTree') || S.fsel == null || document.querySelector('dialog[open]')) return;
+    if (e.key === 'F2' && S.fsel !== '') { e.preventDefault(); fsAction('fs-rename', S.fsel); }
+    else if ((e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey)) && S.fsel !== '') { e.preventDefault(); fsAction('fs-delete', S.fsel); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (isDirPath(S.fsel)) act('toggledir', { dataset: { p: S.fsel } }); else openFile(S.fsel); }
+  });
   function settingsView() {
     const s = S.state, g = s.settings, u = s.user;
     return `<div class="gsec"><h4>GitHub account</h4>${u
@@ -304,7 +449,7 @@
       case 'close': closePanel(); return;
       case 'signin': return signIn();
       case 'signout': if (await ask({ title: 'Sign out of GitHub?', text: 'You can still commit, but not pull or push until you sign in again.', ok: 'Sign out' })) { await call('logout'); say('Signed out.'); refresh(); } return;
-      case 'open': { const r = await call('open-folder', null, 'Opening'); if (r) { S.tab = 'changes'; say(r.isRepo ? '' : 'This folder is not a repository yet.'); refresh(true); } return; }
+      case 'open': { const r = await call('open-folder', null, 'Opening'); if (r) { S.tab = r.isRepo ? 'changes' : 'files'; S.fsel = null; S.open.clear(); say(r.isRepo ? '' : 'This folder is not a Git repository yet; its files are in the Files tab.'); refresh(true); } return; }
       case 'recent': { const r = await call('open-dir', { dir: ds.d }); if (r) { S.tab = 'changes'; refresh(true); } return; }
       case 'clone': return cloneDlg();
       case 'init': if (await call('init', null, 'Creating the repository')) { say('The folder is now a Git repository. Commit your files to save the first version.', 'ok'); refresh(true); } return;
@@ -343,7 +488,12 @@
       case 'fetch': if (await call('fetch', null, 'Fetching')) say('Up to date with ' + (st.remote || 'the remote') + '.', 'ok'); S.log = null; S.br = null; return refresh();
       case 'sync': if (st.behind) { if (!(await doPull())) return; } if (S.st.ahead || !S.st.tracking) await doPush(); return;
       case 'merge-abort': if (await ask({ title: 'Abort the merge?', text: 'Your files go back to how they were before the merge.', ok: 'Abort merge', danger: true })) { await call('merge-abort'); await reloadOpen(st.files.map(f => f.path)); refresh(true); } return;
-      case 'openfile': return openFile(ds.p);
+      case 'openfile': if (el && el.closest && el.closest('.gtree')) { S.fsel = ds.p; markSel(); } return openFile(ds.p);
+      case 'fs-select': S.fsel = ds.p; markSel(); return;
+      case 'fs-newfile': case 'fs-newfolder': case 'fs-rename': case 'fs-duplicate': case 'fs-delete': case 'fs-reveal': case 'fs-copy': case 'fs-copyrel':
+        return fsAction(a, ds.p);
+      case 'fs-refresh': S.files = null; return refresh();
+      case 'fs-collapse': S.open.clear(); return draw();
       case 'logsel': {
         if (S.logSel && S.logSel.oid === ds.o) { S.logSel = null; return draw(); }
         S.logSel = { oid: ds.o, files: null, path: null }; draw();
@@ -389,7 +539,7 @@
         return;
       case 'addremote': { const v = await ask({ title: 'Add a remote', fields: [{ label: 'Name', value: st.remote ? 'upstream' : 'origin' }, { label: 'Address', placeholder: 'https://github.com/user/project.git' }], ok: 'Add' }); if (v && v[0] && v[1] && await call('remote-add', { name: v[0], url: v[1] })) { S.br = null; refresh(); } return; }
       case 'delremote-cfg': if (await ask({ title: 'Remove the remote ' + ds.r + '?', text: 'Only the link is removed; nothing on GitHub changes.', ok: 'Remove', danger: true }) && await call('remote-remove', { name: ds.r })) { S.br = null; refresh(); } return;
-      case 'toggledir': if (S.open.has(ds.p)) S.open.delete(ds.p); else S.open.add(ds.p); draw(); return;
+      case 'toggledir': S.fsel = ds.p; if (el && el.classList && el.classList.contains('skipped')) { markSel(); return; } if (S.open.has(ds.p)) S.open.delete(ds.p); else S.open.add(ds.p); draw(); const t = $('gTree'); if (t) t.focus(); return;
       case 'save-settings': {
         const r = await call('settings', { name: $('gsName').value, email: $('gsEmail').value, autoPull: $('gsPull').checked, pullEvery: +$('gsEvery').value, autoPush: $('gsPush').checked, commitOnSave: $('gsSave').checked });
         if (r) { S.state.settings = r; say('Settings saved.', 'ok'); }
@@ -428,6 +578,7 @@
     const res = P.reload(cur, r.data.text);
     if (res === 'dirty') say(`${rel} changed on disk, but the editor has unsaved changes, so it was not reloaded.`, 'err');
   }
+  function markSel() { panel.querySelectorAll('.gtree li').forEach(li => li.classList.toggle('sel', li.dataset.p === S.fsel)); const t = $('gTree'); if (t && document.activeElement !== $('gFilter')) t.focus(); }
   async function openFile(rel) {
     const r = await call('read', { path: rel });
     if (!r) return;
