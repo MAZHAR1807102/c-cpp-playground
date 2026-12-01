@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldgutter.min.css">
 <link rel="stylesheet" href="shell.css">
 <link rel="stylesheet" href="visualize.css">
+<link rel="stylesheet" href="git-panel.css">
 <style>
 :root{
   --bg:#eef2f5; --surface:#fff; --ink:#16202a; --muted:#5a6876; --line:#d3dbe3; --accent:#0a6f8c; --accent-ink:#fff;
@@ -228,7 +229,7 @@ kbd{font:600 .75rem "JetBrains Mono",monospace; border:1px solid var(--line); bo
   </div>
 
   <div class="bar" role="toolbar" aria-label="Settings">
-    <span class="files" id="filebtns" hidden><button class="btn" type="button" id="newBtn" title="New file (Ctrl + N)">New</button><button class="btn" type="button" id="openBtn" title="Open a .c, .cpp, .java or .py file (Ctrl + O)">Open…</button><button class="btn" type="button" id="saveBtn" title="Save (Ctrl + S)">Save</button></span>
+    <span class="files" id="filebtns" hidden><button class="btn" type="button" id="newBtn" title="New file (Ctrl + N)">New</button><button class="btn" type="button" id="openBtn" title="Open a .c, .cpp, .java or .py file (Ctrl + O)">Open…</button><button class="btn" type="button" id="saveBtn" title="Save (Ctrl + S)">Save</button><button class="btn" type="button" id="gitBtn" aria-pressed="false" title="Git and GitHub: commit, pull, push, branches and history (Ctrl + Shift + G)"><svg class="gico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="7" r="2.2"/><path d="M6 7.2v9.6M18 9.2c0 5-12 3.5-12 7.6"/></svg> Git<b class="gitbadge" id="gitBadge" hidden></b></button></span>
     <div class="seg" role="group" aria-label="Language"><button type="button" data-lang="c">C</button><button type="button" data-lang="cpp">C++</button><button type="button" data-lang="java">Java</button><button type="button" data-lang="python">Python</button></div>
     <label class="f" id="stdlabel">Standard <select id="std"></select></label>
     <label class="f" id="optlabel">Optimisation <select id="opt"><option>O0</option><option selected>O1</option><option>O2</option></select></label>
@@ -270,6 +271,8 @@ kbd{font:600 .75rem "JetBrains Mono",monospace; border:1px solid var(--line); bo
   <div class="simhead"><b id="simName">Animation</b><a class="btn" id="simFull" href="algorithms.html">All simulations</a><button class="btn" type="button" id="simClose" title="Close (Esc)">Close</button></div>
   <iframe id="simFrame" title="Algorithm animation"></iframe>
 </aside>
+
+<aside class="gitpanel" id="gitPanel" hidden aria-label="Git and GitHub"></aside>
 
 <aside class="vizpanel" id="vizPanel" hidden aria-label="Flowchart and step-through">
   <div class="vizhead">
@@ -1703,7 +1706,7 @@ print("best:", best[0])
     Split.handle($('edbody'), $('fdrawer'), $('editor'), 'x', px => { const w = clamp(px, 130, 420); setVar($('edbody'), '--fdw', w + 'px'); S.set('drawer', Math.round(w)); refresh(); },
       () => { setVar($('edbody'), '--fdw'); S.del('drawer'); refresh(); });
     // the width of the animation and Visualize panels
-    for (const panel of [$('simPanel'), $('vizPanel')]) {
+    for (const panel of [$('simPanel'), $('vizPanel'), $('gitPanel')]) {
       Split.handle(document.body, document.querySelector('.wrap'), panel, 'x', (px, d) => { const w = clamp(innerWidth - (d.ar.left + px) - 6, 320, innerWidth - 360); setVar(root, '--sidew', w + 'px'); S.set('side', Math.round(w)); refresh(); },
         () => { setVar(root, '--sidew'); S.del('side'); refresh(); });
     }
@@ -1736,13 +1739,9 @@ print("best:", best[0])
     async function doOpen() {
       const r = await D.openFile();
       if (!r) return;
-      const l = langOf(r.path);
-      if (l !== lang) setLang(l, true);
-      path = r.path; saved = r.content;
-      setExample('');
-      stopPractice();
-      showFile(''); cm.setValue(r.content); cm.clearHistory(); update(); schedule(0);
+      openText(r.path, r.content);
     }
+    const savedHooks = [], openedHooks = [];
     async function doSave(saveAs) {
       const content = mainDoc.getValue();
       const p = await D.saveFile({ path: saveAs ? null : path, content, suggested: path ? base(path) : defaultName() });
@@ -1751,8 +1750,32 @@ print("best:", best[0])
       const l = langOf(p);
       if (l !== lang) { setLang(l, true); schedule(0); }
       update();
+      savedHooks.forEach(fn => fn(p));
       return true;
     }
+    function openText(p, text) {
+      const l = langOf(p);
+      if (l !== lang) setLang(l, true);
+      path = p; saved = text;
+      setExample('');
+      stopPractice();
+      showFile(''); cm.setValue(text); cm.clearHistory(); update(); schedule(0);
+      openedHooks.forEach(fn => fn(p));
+    }
+    // used by the Git panel (git-panel.js): open a file of the repository, reload one that a pull changed
+    window.PGDoc = {
+      path: () => path,
+      dirty: () => mainDoc.getValue() !== saved,
+      async open(p, text) { if (!(await D.discardOk())) return false; openText(p, text); return true; },
+      reload(p, text) {
+        if (p !== path) return false;
+        if (mainDoc.getValue() !== saved) return 'dirty';
+        const c = cm.getCursor(); saved = text; cm.setValue(text); cm.setCursor(c); update(); schedule(0);
+        return true;
+      },
+      onSaved: fn => savedHooks.push(fn),
+      onOpened: fn => openedHooks.push(fn)
+    };
     async function doNew() {
       if (!(await D.discardOk())) return;
       setExample('');
@@ -1817,5 +1840,6 @@ print("best:", best[0])
 })();
 </script>
 <script type="module" src="visualize.js"></script>
+<script src="git-panel.js"></script>
 </body>
 </html>

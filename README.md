@@ -123,7 +123,7 @@ The kernel is `notebook-runner.js` (Pyodide in a worker); the page is `notebook.
 When the app starts, a small card ("PLAYGROUND by Mazhar") shows at once while the editor loads, then fades away. The icon is a pair of code brackets around a play button: write code, run it.
 
 
-For computers with no internet, such as an exam hall, the playground is also a desktop app called **Playground** for **Windows**, **macOS** (Apple Silicon and Intel) and **Linux** (64-bit, such as Ubuntu). All four languages, the editor, fonts, examples and the guide are inside it, and it never uses the network. **Download it from the [Releases page](https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest).**
+For computers with no internet, such as an exam hall, the playground is also a desktop app called **Playground** for **Windows**, **macOS** (Apple Silicon and Intel) and **Linux** (64-bit, such as Ubuntu). All four languages, the editor, fonts, examples and the guide are inside it, and it uses the network only for Git and GitHub, when you use them. **Download it from the [Releases page](https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest).**
 
 - **Windows:** `…-Windows-Setup.exe` installs it; `…-Windows-Portable.exe` runs without installing (for example from a USB stick). The first time, Windows may show "Windows protected your PC": click **More info → Run anyway**.
 - **Mac:** open the `.dmg` and drag the app to Applications. The first time, macOS blocks it: open **System Settings → Privacy & Security** and click **Open Anyway**. If it says the app "is damaged", run `xattr -cr /Applications/Playground.app` once in Terminal.
@@ -131,6 +131,14 @@ For computers with no internet, such as an exam hall, the playground is also a d
 - **Files:** New, Open… and Save (Ctrl/Cmd + N, O, S) work with `.c`, `.cpp`, `.java` and `.py` files, and with `.ipynb` notebooks in the notebook. Closing with unsaved changes asks first.
 - **Pages:** **View → Code editor** (Ctrl/Cmd + 1), **Algorithm animations** (Ctrl/Cmd + 2), **C++ STL guide** (Ctrl/Cmd + 3) and **Notebook** (Ctrl/Cmd + 4) and **Practice** (Ctrl/Cmd + 5); **Window** chooses which tabs are shown. Exam mode hides the animations, the STL guide and Practice along with the other aids.
 - **Notebook:** The app carries numpy, pandas, scipy, scikit-learn, matplotlib, seaborn, statsmodels, sympy, networkx and openpyxl, so the notebook works offline; other libraries need the website.
+- **Git and GitHub:** the **Git** button (or the **Git** menu, Ctrl/Cmd + Shift + G) opens a panel beside the editor. Git is built in, so nothing else has to be installed.
+  - **Sign in** to GitHub with a personal access token (the panel opens GitHub's token page with the right permissions). The sign-in is kept encrypted by the system and sent only to github.com.
+  - **Open** a folder, **clone** one of your repositories (private ones too) from a list, or **publish** a folder as a new GitHub repository.
+  - **Changes:** see every changed file with a line-by-line diff; stage, unstage or discard; commit (or amend the last commit), or **Commit & push** in one step.
+  - **Pull, push and fetch**, with ↑/↓ counts of commits to push and to pull. A pull that meets conflicts leaves the usual `<<<<<<<` markers; fix them, save and commit to finish the merge (or abort it).
+  - **Automatic:** pull when the app starts and every few minutes (only when you have no uncommitted changes), push after every commit, and, if you want, commit and push a file every time it is saved. Files open in the editor are reloaded when a pull changes them.
+  - **History** with the files and diff of every commit; **branches** (new, switch, merge, rename, delete, check out a branch from GitHub, delete it on GitHub); **tags**; **stashes**; **remotes**; a **file tree** that opens source files in the editor.
+  - Exam mode switches Git off.
 - **Exam mode:** **Exam → Start exam mode…** and choose a password. Suggestions, error hints, the examples and the guide are turned off, links are blocked and an "Exam mode" badge is shown. It stays on after the app restarts until **Exam → End exam mode…** with the same password. (The password is stored hashed in the app's settings file; it stops students from switching the aids back on in the app, but it is not protection against someone who edits files on the computer.)
 
 The app's source is in [`desktop/`](desktop/). Pushing a tag such as `desktop-v1.0.2` makes GitHub Actions build both versions and publish them as a release.

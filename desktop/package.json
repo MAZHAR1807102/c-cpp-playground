@@ -1,7 +1,7 @@
 {
   "name": "c-cpp-playground",
   "productName": "Playground",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "private": true,
   "devDependencies": {
     "@bjorn3/browser_wasi_shim": "0.4.2",
@@ -49,6 +49,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "git.js",
       "package.json",
       "web/**/*"
     ],
@@ -133,5 +134,8 @@
       "artifactName": "Playground-${version}-Linux-x86_64.${ext}"
     },
     "afterPack": "scripts/after-pack.cjs"
+  },
+  "dependencies": {
+    "isomorphic-git": "1.44.14"
   }
 }

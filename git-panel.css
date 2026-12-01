@@ -1,0 +1,142 @@
+/* Git panel (git-panel.js, desktop app only). Uses the page's colour tokens, so it follows the light and dark themes. */
+#gitBtn{position:relative}
+.gico{width:15px; height:15px; vertical-align:-3px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round}
+#gitBtn[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:var(--accent-ink)}
+.gitbadge{display:inline-block; margin-left:6px; min-width:18px; padding:1px 5px; border-radius:9px; font:700 .72rem/1.35 "JetBrains Mono",monospace; background:color-mix(in oklab,var(--accent) 18%,var(--surface)); color:var(--ink); text-align:center}
+.gitbadge.warn{background:var(--warn); color:#fff}
+.gitbadge[hidden]{display:none}
+.exam #gitBtn,.exam #gitPanel{display:none!important}
+
+.gitpanel{position:fixed; top:0; right:0; z-index:40; width:var(--sidew,min(560px,46vw)); height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--surface); border-left:1px solid var(--line); box-shadow:-10px 0 30px rgba(0,0,0,.18); font-size:.9rem}
+.gitpanel[hidden]{display:none}
+body.gitopen .wrap{margin-right:var(--sidew,min(560px,46vw))}
+body.gitopen .main{grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,var(--r1,1.25fr)) minmax(0,var(--r2,1fr))}
+body.gitopen .right{grid-template-rows:minmax(0,1fr) var(--inh,auto)}
+body.gitopen textarea.stdin{min-height:54px}
+body.gitopen header .hright label.f{display:none}
+@media (max-width:900px){ .gitpanel{width:100vw} body.gitopen .wrap{margin-right:0} }
+
+.gitpanel .grow{flex:1}
+.gitpanel .row{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.gitpanel .btn{padding:5px 11px}
+.gitpanel .btn[disabled]{opacity:.45; cursor:not-allowed}
+.gitpanel .btn.danger,.gdlg .btn.danger{background:var(--err); border-color:var(--err); color:#fff}
+.ghead{display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line)}
+.ghead b{font:800 1.05rem "Bricolage Grotesque",system-ui,sans-serif}
+.grepo,.gacct,.gbranch{font:600 .85rem "JetBrains Mono",monospace; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--ink); padding:4px 9px; cursor:pointer; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.grepo:hover,.gacct:hover,.gbranch:hover{border-color:var(--accent)}
+.gbar{display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 12px; border-bottom:1px solid var(--line)}
+.gsync{font-family:"JetBrains Mono",monospace}
+.gtabs{display:flex; gap:2px; padding:0 8px; border-bottom:1px solid var(--line)}
+.gtabs button{border:0; background:none; color:var(--muted); font:600 .85rem system-ui,sans-serif; padding:8px 10px; cursor:pointer; border-bottom:2px solid transparent}
+.gtabs button[aria-selected="true"]{color:var(--ink); border-bottom-color:var(--accent)}
+.gtabs i{font-style:normal; font:700 .72rem "JetBrains Mono",monospace; background:color-mix(in oklab,var(--accent) 18%,var(--surface)); border-radius:8px; padding:0 5px}
+.gbody{flex:1; overflow:auto; padding:8px 12px 12px}
+.gwelcome{padding:18px 14px}
+.gwelcome p{margin:0 0 14px; line-height:1.5}
+.gbig{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px}
+.gwelcome h4,.gsec h4{display:flex; align-items:center; gap:6px; margin:12px 0 6px; font:700 .78rem system-ui,sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted)}
+.gsec h4 i{font-style:normal; font-family:"JetBrains Mono",monospace}
+.gsec h4 button{border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:6px; padding:2px 8px; font:600 .75rem system-ui,sans-serif; text-transform:none; letter-spacing:0; cursor:pointer}
+.gsec h4 button:hover{border-color:var(--accent)}
+.gsec label{display:block; margin:6px 0}
+.gsec label input[type=text],.gsec label input[type=email]{display:block; width:100%; margin-top:3px}
+.gnum{width:56px}
+.gnote{color:var(--muted); font-size:.82rem; margin:6px 0}
+.gempty{color:var(--muted); padding:10px 2px; margin:0}
+.gwarn{margin:8px 12px 0; padding:8px 10px; border-radius:8px; background:color-mix(in oklab,var(--warn) 14%,var(--surface)); border:1px solid color-mix(in oklab,var(--warn) 45%,transparent); line-height:1.45}
+.gwarn a{color:var(--accent)}
+.grecent{list-style:none; margin:0; padding:0}
+.grecent button{display:flex; flex-direction:column; align-items:flex-start; width:100%; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:8px; padding:7px 10px; margin-bottom:6px; cursor:pointer; text-align:left}
+.grecent button:hover{border-color:var(--accent)}
+.grecent span{color:var(--muted); font-size:.78rem; overflow:hidden; text-overflow:ellipsis; max-width:100%; white-space:nowrap}
+
+.gcommit{border:1px solid var(--line); border-radius:9px; padding:8px; margin:4px 0 8px; background:var(--bg)}
+.gcommit textarea{width:100%; box-sizing:border-box; resize:vertical; font:.88rem/1.4 system-ui,sans-serif; margin-bottom:6px}
+.chk{display:inline-flex; align-items:center; gap:6px}
+.gsec .chk{display:flex; align-items:flex-start; line-height:1.45}
+.gfiles,.glist{list-style:none; margin:0; padding:0}
+.gfiles li,.glist li{display:flex; align-items:center; gap:7px; padding:4px 6px; border-radius:6px; cursor:default; min-height:24px}
+.gfiles li{cursor:pointer}
+.gfiles li:hover,.glist li:hover{background:var(--bg)}
+.gfiles li.sel{background:color-mix(in oklab,var(--accent) 14%,var(--surface))}
+.gfiles li.conflict .gn{color:var(--err); font-weight:700}
+.gn{font-family:"JetBrains Mono",monospace; font-size:.84rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.gd{color:var(--muted); font-size:.76rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0}
+.gx{display:flex; gap:3px; margin-left:auto; flex-shrink:0}
+.gx button{border:1px solid transparent; background:none; color:var(--muted); border-radius:5px; padding:1px 6px; font:700 .8rem system-ui,sans-serif; cursor:pointer}
+.gx button:hover{border-color:var(--line); color:var(--ink); background:var(--surface)}
+.gfiles li .gx{opacity:0}
+.gfiles li:hover .gx,.gfiles li.sel .gx{opacity:1}
+.glist li.cur .gn{font-weight:700; color:var(--accent)}
+.gk{flex-shrink:0; width:17px; height:17px; display:inline-grid; place-items:center; border-radius:4px; font:700 .7rem "JetBrains Mono",monospace; color:#fff; background:var(--muted)}
+.gk.k-modified{background:var(--warn)} .gk.k-added,.gk.k-untracked{background:var(--ok)} .gk.k-deleted{background:var(--err)}
+.conflict .gk{background:var(--err)}
+
+.gdiffwrap{margin-top:10px}
+.gdiff{border:1px solid var(--line); border-radius:8px; overflow:hidden}
+.gdh{padding:5px 9px; background:var(--bg); border-bottom:1px solid var(--line); font:600 .8rem "JetBrains Mono",monospace}
+.gdh .add{color:var(--ok)} .gdh .del{color:var(--err)}
+.gdscroll{max-height:46vh; overflow:auto; background:var(--code-bg)}
+.gdiff table{border-collapse:collapse; width:100%; font:.78rem/1.45 "JetBrains Mono",monospace}
+.gdiff td{padding:0 6px; white-space:pre; vertical-align:top}
+.gdiff td:nth-child(-n+2){width:1%; color:var(--muted); text-align:right; user-select:none; border-right:1px solid var(--line)}
+.gdiff td span{display:inline-block; width:1.2em; color:var(--muted); user-select:none}
+.gdiff tr.add td:last-child{background:color-mix(in oklab,var(--ok) 15%,transparent)}
+.gdiff tr.del td:last-child{background:color-mix(in oklab,var(--err) 14%,transparent)}
+.gdiff tr.gap td{color:var(--muted); background:var(--bg); text-align:center}
+.gpre{margin:0; padding:8px; max-height:50vh; overflow:auto; font:.78rem/1.45 "JetBrains Mono",monospace; background:var(--code-bg)}
+
+.glog{list-style:none; margin:0; padding:0}
+.glog > li{border-bottom:1px solid var(--line)}
+.gcm{display:flex; flex-direction:column; gap:2px; width:100%; border:0; background:none; color:var(--ink); text-align:left; padding:7px 4px; cursor:pointer}
+.gcm:hover{background:var(--bg)}
+.glog li.open > .gcm{background:color-mix(in oklab,var(--accent) 10%,var(--surface))}
+.gsub{font-weight:600}
+.gmeta{color:var(--muted); font-size:.78rem}
+.gmeta code{font-size:.76rem}
+.gref{display:inline-block; margin-right:5px; padding:0 6px; border-radius:9px; font:700 .7rem/1.5 "JetBrains Mono",monospace; background:color-mix(in oklab,var(--accent) 20%,var(--surface)); color:var(--ink)}
+.gref.remote{background:color-mix(in oklab,var(--muted) 22%,var(--surface))}
+.gref.tag{background:color-mix(in oklab,var(--warn) 22%,var(--surface))}
+.gcdetail{padding:6px 4px 10px}
+.gbodytext{margin:0 0 8px; white-space:pre-wrap; font:.84rem/1.45 system-ui,sans-serif}
+
+.gtree{list-style:none; margin:0; padding:0; font:.84rem "JetBrains Mono",monospace}
+.gtree li{padding:3px 6px 3px calc(6px + var(--d,0) * 16px); border-radius:5px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.gtree li:hover{background:var(--bg)}
+.gtree li.other{color:var(--muted)}
+.gtree .tw{display:inline-block; width:14px; color:var(--muted)}
+.gacctrow{display:flex; align-items:center; gap:10px}
+
+.gmsg{padding:6px 12px; border-top:1px solid var(--line); font-size:.82rem; min-height:1.5em; color:var(--muted)}
+.gmsg:empty{display:none}
+.gmsg.ok{color:var(--ok)} .gmsg.err{color:var(--err)} .gmsg.busy{color:var(--ink)}
+.gmenu{position:absolute; z-index:5; min-width:230px; max-width:340px; background:var(--surface); border:1px solid var(--line); border-radius:9px; box-shadow:0 10px 30px rgba(0,0,0,.2); padding:5px}
+.gmenu button{display:flex; flex-direction:column; align-items:flex-start; width:100%; border:0; background:none; color:var(--ink); text-align:left; padding:6px 9px; border-radius:6px; cursor:pointer; font:.86rem system-ui,sans-serif}
+.gmenu button:hover{background:var(--bg)}
+.gmenu small{color:var(--muted); font-size:.74rem; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.gmenu hr{border:0; border-top:1px solid var(--line); margin:4px 0}
+
+.gdlg{width:min(460px,92vw); border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--ink); padding:16px 18px; box-shadow:0 20px 50px rgba(0,0,0,.3)}
+.gdlg.wide{width:min(620px,94vw)}
+.gdlg::backdrop{background:rgba(0,0,0,.35)}
+.gdlg h3{margin:0 0 10px; font:800 1.1rem "Bricolage Grotesque",system-ui,sans-serif}
+.gdlg p{line-height:1.5; margin:0 0 10px}
+.gdlg label{display:block; margin:8px 0}
+.gdlg label input:not([type=checkbox]),.gdlg label textarea,.gdlg > input{display:block; width:100%; box-sizing:border-box; margin-top:4px}
+.gdlg .row{display:flex; align-items:center; gap:8px; margin-top:12px}
+.gdlg .grow{flex:1}
+.gdlg .err{color:var(--err); font-size:.84rem}
+.gdlg hr{border:0; border-top:1px solid var(--line); margin:14px 0}
+.gdlg a{color:var(--accent)}
+.gopt b{display:block; margin-bottom:4px}
+.gcode{margin:8px 0; font:800 1.6rem "JetBrains Mono",monospace; letter-spacing:.12em; display:flex; flex-direction:column; gap:4px}
+.gcode:empty{display:none}
+.gcode small{font:.8rem system-ui,sans-serif; letter-spacing:0; color:var(--muted)}
+.grepos{list-style:none; margin:8px 0 0; padding:0; max-height:300px; overflow:auto; border:1px solid var(--line); border-radius:8px}
+.grepos button{display:flex; flex-direction:column; align-items:flex-start; gap:1px; width:100%; border:0; border-bottom:1px solid var(--line); background:none; color:var(--ink); text-align:left; padding:7px 10px; cursor:pointer}
+.grepos button:hover{background:var(--bg)}
+.grepos button.sel{background:color-mix(in oklab,var(--accent) 14%,var(--surface))}
+.grepos i{font-style:normal; font-size:.72rem; color:var(--warn)}
+.grepos small{color:var(--muted); font-size:.78rem}
+#gFind{width:100%; box-sizing:border-box}

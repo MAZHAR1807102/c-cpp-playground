@@ -1,7 +1,7 @@
 // Playground: the C/C++ playground as a desktop app (Electron main process).
 // The web page, Clang (WebAssembly) and every library are bundled in ./web and served from the private
 // app:// scheme, so the app never needs the internet. All http(s) requests are blocked.
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, shell, session, nativeTheme, clipboard } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, shell, session, nativeTheme, clipboard, safeStorage } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
@@ -152,6 +152,21 @@ function buildMenu() {
       { role: 'minimize' },
       ...(mac ? [{ role: 'zoom' }, { type: 'separator' }, { role: 'front' }] : [{ role: 'togglefullscreen' }])
     ] },
+    { label: 'Git', submenu: [
+      { label: 'Show the Git panel', accelerator: 'CmdOrCtrl+Shift+G', enabled: !exam, click: send('git:panel') },
+      { type: 'separator' },
+      { label: 'Commit…', accelerator: 'CmdOrCtrl+Shift+K', enabled: !exam && !!repoName, click: send('git:commit') },
+      { label: 'Pull', accelerator: 'CmdOrCtrl+Shift+L', enabled: !exam && !!repoName, click: send('git:pull') },
+      { label: 'Push', accelerator: 'CmdOrCtrl+Shift+P', enabled: !exam && !!repoName, click: send('git:push') },
+      { label: 'Fetch', enabled: !exam && !!repoName, click: send('git:fetch') },
+      { type: 'separator' },
+      { label: 'Open a repository folder…', enabled: !exam, click: send('git:open') },
+      { label: 'Clone a repository…', enabled: !exam, click: send('git:clone') },
+      { label: 'Publish to GitHub…', enabled: !exam && !!repoName, click: send('git:publish') },
+      { type: 'separator' },
+      { label: 'Sign in to GitHub…', enabled: !exam, click: send('git:signin') },
+      { label: 'Git settings…', enabled: !exam, click: send('git:settings') }
+    ] },
     { label: 'Exam', submenu: [
       { label: 'Start exam mode…', enabled: !exam, click: send('examOn') },
       { label: 'End exam mode…', enabled: exam, click: send('examOff') }
@@ -214,6 +229,11 @@ ipcMain.handle('exam-disable', (_, pw) => {
   return true;
 });
 function examChanged(on) { buildMenu(); setTitle(); if (win) win.webContents.send('exam', on); }
+
+/* ---------- git and GitHub (git.js): the page asks through 'git' messages; network traffic stays in this process ---------- */
+let repoName = null;
+require('./git.js')({ ipcMain, app, dialog, shell, safeStorage, getWin: () => win, readConfig, writeConfig, examOn,
+  onRepoChange: d => { repoName = d ? path.basename(d) : null; buildMenu(); } });
 
 /* ---------- start ---------- */
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });

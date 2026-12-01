@@ -1,0 +1,573 @@
+// Git panel of the code editor (desktop app only): GitHub sign-in, clone, commit, pull, push, branches, history,
+// tags, stashes and remotes. All git work happens in the app (desktop/git.js) through window.desktop.git(op, args);
+// this file is only the interface. On the website (no window.desktop) the Git button stays hidden.
+(() => {
+  'use strict';
+  const D = window.desktop;
+  if (!D || !D.git) return;
+  const $ = id => document.getElementById(id);
+  const panel = $('gitPanel'), btn = $('gitBtn'), badge = $('gitBadge');
+  if (!panel || !btn) return;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const SOURCE = /\.(c|h|cpp|cc|cxx|hpp|hh|hxx|java|py)$/i;
+  const BRANCH_ICON = '<svg class="gico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="7" r="2.2"/><path d="M6 7.2v9.6M18 9.2c0 5-12 3.5-12 7.6"/></svg>';
+  const KIND = { modified: ['M', 'modified'], added: ['A', 'added'], deleted: ['D', 'deleted'], untracked: ['U', 'new file'] };
+  const TABS = [['changes', 'Changes'], ['history', 'History'], ['branches', 'Branches'], ['files', 'Files'], ['settings', 'Settings']];
+  const S = { state: null, st: null, tab: 'changes', sel: null, log: null, logSel: null, br: null, files: null, open: new Set(), msg: '', msgKind: '', busy: '', progress: '' };
+  let exam = false;
+
+  /* ---------- talking to the app ---------- */
+  async function call(op, args, label) {
+    if (label) setBusy(label);
+    try {
+      const r = await D.git(op, args);
+      if (!r.ok) { say(r.error, 'err'); return undefined; }
+      return r.data === undefined ? true : r.data;
+    } catch (e) { say(String(e.message || e), 'err'); return undefined; }
+    finally { if (label) setBusy(''); }
+  }
+  function say(m, kind) { S.msg = m || ''; S.msgKind = kind || ''; drawMsg(); }
+  function setBusy(label) { S.busy = label; S.progress = ''; drawMsg(); }
+  function drawMsg() {
+    const el = $('gitMsg'); if (!el) return;
+    if (S.busy) { el.className = 'gmsg busy'; el.textContent = S.busy + (S.progress ? ' · ' + S.progress : '') + '…'; return; }
+    el.className = 'gmsg ' + S.msgKind; el.textContent = S.msg;
+  }
+
+  /* ---------- small dialog helper: ask({ title, text, fields, ok }) -> values or null ---------- */
+  function ask({ title, text, fields = [], ok = 'OK', danger }) {
+    return new Promise(resolve => {
+      const d = document.createElement('dialog');
+      d.className = 'gdlg';
+      d.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3>${text ? `<p>${text}</p>` : ''}${fields.map((f, i) => f.type === 'check'
+        ? `<label class="chk"><input type="checkbox" name="f${i}"${f.value ? ' checked' : ''}> ${esc(f.label)}</label>`
+        : `<label>${esc(f.label)}<${f.type === 'area' ? 'textarea rows="3"' : `input type="${f.type || 'text'}"`} name="f${i}" ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''} value="${esc(f.value || '')}">${f.type === 'area' ? esc(f.value || '') + '</textarea>' : ''}</label>`).join('')}
+        <div class="row"><button class="btn" value="cancel" type="button">Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" value="ok">${esc(ok)}</button></div></form>`;
+      document.body.appendChild(d);
+      const done = v => { d.close(); d.remove(); resolve(v); };
+      d.querySelector('button[value="cancel"]').onclick = () => done(null);
+      d.addEventListener('cancel', e => { e.preventDefault(); done(null); });
+      d.querySelector('form').onsubmit = e => {
+        e.preventDefault();
+        done(fields.map((f, i) => { const el = d.querySelector(`[name="f${i}"]`); return f.type === 'check' ? el.checked : el.value.trim(); }));
+      };
+      d.showModal();
+      const first = d.querySelector('input:not([type=checkbox]),textarea'); if (first) first.focus();
+    });
+  }
+
+  /* ---------- opening and closing the panel ---------- */
+  function openPanel() {
+    if (exam) return;
+    if (window.Viz && window.Viz.close) window.Viz.close();
+    if (window.PG && window.PG.closeSim) window.PG.closeSim();
+    panel.hidden = false; document.body.classList.add('gitopen'); btn.setAttribute('aria-pressed', 'true');
+    if (window.PG && window.PG.cm) window.PG.cm.refresh();
+    refresh(true);
+  }
+  function closePanel() {
+    panel.hidden = true; document.body.classList.remove('gitopen'); btn.setAttribute('aria-pressed', 'false');
+    if (window.PG && window.PG.cm) window.PG.cm.refresh();
+  }
+  btn.onclick = () => panel.hidden ? openPanel() : closePanel();
+  for (const id of ['vizBtn', 'animBtn']) { const b = $(id); if (b) b.addEventListener('click', () => { if (!panel.hidden) closePanel(); }, true); }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !panel.hidden && !document.querySelector('dialog[open]')) closePanel(); });
+
+  /* ---------- data ---------- */
+  async function refresh(all) {
+    const state = await call('state');
+    if (!state) return;
+    S.state = state;
+    S.st = state.dir ? await call('status') || null : null;
+    if (all) { S.log = null; S.br = null; S.files = null; }
+    if (S.st && S.tab === 'history' && !S.log) S.log = await call('log', {});
+    if (S.st && S.tab === 'branches' && !S.br) S.br = await call('branches');
+    if (state.dir && S.tab === 'files' && !S.files) S.files = await call('files');
+    updateBadge();
+    if (!panel.hidden) draw();
+  }
+  function updateBadge() {
+    const st = S.st;
+    let t = '';
+    if (st) { if (st.behind) t = '↓' + st.behind; else if (st.files.length) t = String(st.files.length); else if (st.ahead) t = '↑' + st.ahead; }
+    badge.hidden = !t; badge.textContent = t;
+    badge.classList.toggle('warn', !!(st && (st.behind || st.merging)));
+  }
+
+  /* ---------- drawing ---------- */
+  function draw() {
+    const s = S.state, st = S.st;
+    const user = s && s.user;
+    const head = `<div class="ghead"><b>Git</b>${st ? `<button type="button" class="grepo" data-a="repo-menu" title="${esc(st.dir)}">${esc(st.name)} ▾</button>` : s && s.dir ? `<button type="button" class="grepo" data-a="repo-menu">${esc(s.dir.split(/[\\/]/).pop())} ▾</button>` : ''}
+      <span class="grow"></span>
+      ${user ? `<button type="button" class="gacct" data-a="tab-settings" title="Signed in to GitHub as ${esc(user.login)}">${esc(user.login)}</button>` : `<button type="button" class="btn" data-a="signin">Sign in to GitHub</button>`}
+      <button class="btn" type="button" data-a="close" title="Close (Esc)">Close</button></div>`;
+    let body = '';
+    if (!s || !s.dir) body = welcome();
+    else body = repoView();
+    panel.innerHTML = head + body + `<div class="gmsg" id="gitMsg"></div>`;
+    drawMsg();
+    const ta = panel.querySelector('#gCommitMsg');
+    if (ta) { ta.value = draft; ta.oninput = () => { draft = ta.value; }; ta.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); act('commit'); } }; }
+  }
+  let draft = '';
+  function welcome() {
+    const s = S.state, recent = (s && s.settings.recent) || [];
+    return `<div class="gwelcome">
+      <p>Keep your programs in a Git repository: save versions, go back to an older one, and keep them on GitHub so they are on every computer you use.</p>
+      <div class="gbig"><button class="btn primary" type="button" data-a="open">Open a folder…</button><button class="btn" type="button" data-a="clone">Clone from GitHub…</button></div>
+      ${recent.length ? `<h4>Recent</h4><ul class="grecent">${recent.map(r => `<li><button type="button" data-a="recent" data-d="${esc(r)}"><b>${esc(r.split(/[\\/]/).pop())}</b><span>${esc(r)}</span></button></li>`).join('')}</ul>` : ''}
+      ${s && !s.signedIn ? `<p class="gnote">Sign in to GitHub to clone your private repositories and to pull and push.</p>` : ''}
+    </div>`;
+  }
+  function repoView() {
+    const st = S.st;
+    if (!st) return '';
+    const isRepo = st.branch !== null || st.detached || !st.empty || st.files.length;
+    const sync = st.remote
+      ? `<button type="button" class="btn gsync" data-a="sync" title="${st.tracking ? `Pull ${st.behind} and push ${st.ahead} commit(s)` : 'Push this branch to ' + esc(st.remote)}">${st.behind ? '↓' + st.behind + ' ' : ''}${st.ahead || !st.tracking ? '↑' + (st.ahead || '') + ' ' : ''}${!st.behind && !st.ahead && st.tracking ? '✓ In sync' : st.behind ? 'Pull' : 'Push'}</button>`
+      : `<button type="button" class="btn" data-a="publish" title="Create a repository on GitHub and push this one to it">Publish to GitHub</button>`;
+    const bar = `<div class="gbar"><button type="button" class="gbranch" data-a="tab-branches" title="Current branch">${BRANCH_ICON} ${esc(st.branch || (st.detached ? 'detached HEAD' : 'main'))}</button>${sync}
+      ${st.remote ? `<button type="button" class="btn" data-a="pull" title="Pull (Ctrl + Shift + L)">Pull</button><button type="button" class="btn" data-a="push" title="Push (Ctrl + Shift + P)">Push</button><button type="button" class="btn" data-a="fetch" title="Fetch: look for new commits on ${esc(st.remote)}">⟳</button>` : ''}</div>`;
+    const merge = st.merging ? `<div class="gwarn"><b>Merge in progress.</b> ${st.conflicts.length ? `Fix the conflicts in ${st.conflicts.map(c => `<a href="#" data-a="openfile" data-p="${esc(c)}">${esc(c)}</a>`).join(', ')}: keep the right lines and remove the <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code> <code>=======</code> <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt;</code> markers, save, then commit.` : 'All conflicts are fixed: commit to finish the merge.'} <button type="button" class="btn" data-a="merge-abort">Abort merge</button></div>` : '';
+    const behind = st.behind && st.files.some(f => f.kind !== 'untracked') ? `<div class="gwarn">GitHub has ${st.behind} new commit(s). Commit or stash your changes, then pull.</div>` : '';
+    const tabs = `<div class="gtabs" role="tablist">${TABS.map(([id, l]) => `<button type="button" role="tab" data-a="tab-${id}" aria-selected="${S.tab === id}">${l}${id === 'changes' && st.files.length ? ` <i>${st.files.length}</i>` : ''}</button>`).join('')}</div>`;
+    let content = '';
+    if (!isRepo && S.tab !== 'settings' && S.tab !== 'files') content = `<div class="gwelcome"><p>The folder <b>${esc(st.name)}</b> is not a Git repository yet.</p><div class="gbig"><button class="btn primary" type="button" data-a="init">Make it a repository</button></div></div>`;
+    else if (S.tab === 'changes') content = changesView();
+    else if (S.tab === 'history') content = historyView();
+    else if (S.tab === 'branches') content = branchesView();
+    else if (S.tab === 'files') content = filesView();
+    else content = settingsView();
+    return (isRepo ? bar + merge + behind : '') + tabs + `<div class="gbody">${content}</div>`;
+  }
+  const fileRow = (f, staged) => {
+    const [k, kl] = KIND[f.kind] || ['?', f.kind], conflict = S.st.conflicts.includes(f.path), sel = S.sel && S.sel.path === f.path && S.sel.staged === staged;
+    const dirn = f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
+    return `<li class="${sel ? 'sel' : ''}${conflict ? ' conflict' : ''}" data-a="select" data-p="${esc(f.path)}" data-s="${staged ? 1 : 0}" title="${esc(f.path)}: ${kl}${conflict ? ', has conflicts' : ''}">
+      <span class="gk k-${f.kind}">${conflict ? '!' : k}</span><span class="gn">${esc(f.path.split('/').pop())}</span><span class="gd">${esc(dirn)}</span>
+      <span class="gx">${SOURCE.test(f.path) && f.kind !== 'deleted' ? `<button type="button" data-a="openfile" data-p="${esc(f.path)}" title="Open in the editor">↗</button>` : ''}${staged
+        ? `<button type="button" data-a="unstage" data-p="${esc(f.path)}" title="Unstage">−</button>`
+        : `<button type="button" data-a="discard" data-p="${esc(f.path)}" title="Discard the changes">↺</button><button type="button" data-a="stage" data-p="${esc(f.path)}" title="Stage">+</button>`}</span></li>`;
+  };
+  function changesView() {
+    const st = S.st, staged = st.files.filter(f => f.staged), unstaged = st.files.filter(f => f.unstaged || f.kind === 'untracked' && !f.staged);
+    const none = !st.files.length;
+    const commitBox = `<div class="gcommit">
+      <textarea id="gCommitMsg" rows="3" placeholder="What did you change? (Ctrl + Enter to commit)" aria-label="Commit message"></textarea>
+      <div class="row"><label class="chk"><input type="checkbox" id="gAmend"> Amend the last commit</label><span class="grow"></span>
+        <button class="btn primary" type="button" data-a="commit" ${none && !st.merging ? 'disabled' : ''}>${staged.length || st.merging ? 'Commit' : 'Commit all'}</button>
+        ${st.remote ? `<button class="btn" type="button" data-a="commit-push" ${none && !st.merging ? 'disabled' : ''} title="Commit, then push to ${esc(st.remote)}">Commit &amp; push</button>` : ''}</div>
+      ${!staged.length && st.files.length ? '<p class="gnote">Nothing is staged, so every change below will be committed.</p>' : ''}</div>`;
+    const list = (title, files, isStaged, acts) => files.length ? `<div class="gsec"><h4>${title} <i>${files.length}</i><span class="grow"></span>${acts}</h4><ul class="gfiles">${files.map(f => fileRow(f, isStaged)).join('')}</ul></div>` : '';
+    return commitBox + (none ? `<p class="gempty">No changes. ${st.ahead ? `${st.ahead} commit(s) are waiting to be pushed.` : 'Everything is committed.'}</p>` : '')
+      + list('Staged', staged, true, `<button type="button" data-a="unstage-all" title="Unstage all">− all</button>`)
+      + list('Changes', unstaged, false, `<button type="button" data-a="discard-all" title="Discard all changes">↺ all</button><button type="button" data-a="stage-all" title="Stage all">+ all</button>`)
+      + `<div id="gDiff" class="gdiffwrap">${S.sel ? '<p class="gempty">Loading the diff…</p>' : '<p class="gempty">Click a file to see what changed.</p>'}</div>`;
+  }
+  const when = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : s < 86400 * 30 ? Math.round(s / 86400) + ' days ago' : new Date(t).toLocaleDateString(); };
+  function historyView() {
+    const L = S.log;
+    if (!L) return '<p class="gempty">Loading…</p>';
+    if (!L.commits.length) return '<p class="gempty">No commits yet.</p>';
+    return `<ul class="glog">${L.commits.map(c => {
+      const refs = (L.refs[c.oid] || []).map(r => `<span class="gref${r.startsWith('tag: ') ? ' tag' : r.includes('/') && !r.startsWith('feature') ? ' remote' : ''}">${esc(r.replace('tag: ', '🏷 '))}</span>`).join('');
+      const open = S.logSel && S.logSel.oid === c.oid;
+      return `<li class="${open ? 'open' : ''}"><button type="button" class="gcm" data-a="logsel" data-o="${c.oid}"><span class="gsub">${refs}${esc(c.message.split('\n')[0])}</span><span class="gmeta">${esc(c.author)} · ${when(c.time)} · <code>${c.oid.slice(0, 7)}</code>${c.parents.length > 1 ? ' · merge' : ''}</span></button>
+        ${open ? `<div class="gcdetail">${c.message.includes('\n') ? `<pre class="gbodytext">${esc(c.message.split('\n').slice(1).join('\n').trim())}</pre>` : ''}
+          <div class="row"><button type="button" class="btn" data-a="branch-here" data-o="${c.oid}">New branch here…</button><button type="button" class="btn" data-a="tag-here" data-o="${c.oid}">Tag…</button><button type="button" class="btn" data-a="copy" data-o="${c.oid}">Copy id</button></div>
+          ${S.logSel.files ? `<ul class="gfiles">${S.logSel.files.map(f => `<li class="${S.logSel.path === f.path ? 'sel' : ''}" data-a="logfile" data-p="${esc(f.path)}"><span class="gk k-${f.kind}">${(KIND[f.kind] || ['?'])[0]}</span><span class="gn">${esc(f.path)}</span></li>`).join('')}</ul>` : '<p class="gempty">Loading…</p>'}
+          <div id="gLogDiff" class="gdiffwrap"></div></div>` : ''}</li>`;
+    }).join('')}</ul>${L.commits.length >= 150 ? '<p class="gnote">The newest 150 commits are shown.</p>' : ''}`;
+  }
+  function branchesView() {
+    const B = S.br;
+    if (!B) return '<p class="gempty">Loading…</p>';
+    const local = B.local.map(b => `<li class="${b.current ? 'cur' : ''}"><span class="gn">${b.current ? '● ' : ''}${esc(b.name)}</span><span class="gd">${b.tracking ? (b.ahead || b.behind ? `↑${b.ahead} ↓${b.behind}` : 'in sync') : b.remote ? 'not pushed' : ''}</span>
+      <span class="gx">${b.current ? '' : `<button type="button" data-a="switch" data-b="${esc(b.name)}" title="Switch to this branch">Switch</button><button type="button" data-a="merge" data-b="${esc(b.name)}" title="Merge into ${esc(B.current)}">Merge</button>`}<button type="button" data-a="rename" data-b="${esc(b.name)}" title="Rename">✎</button>${b.current ? '' : `<button type="button" data-a="delbranch" data-b="${esc(b.name)}" title="Delete">✕</button>`}</span></li>`).join('');
+    const remote = B.remote.map(b => `<li><span class="gn">${esc(b.name)}</span><span class="gx"><button type="button" data-a="switch" data-b="${esc(b.name)}" title="Check out as a local branch">Check out</button><button type="button" data-a="merge" data-b="${esc(b.name)}" title="Merge into ${esc(B.current)}">Merge</button><button type="button" data-a="delremote" data-r="${esc(b.remote)}" data-b="${esc(b.branch)}" title="Delete on ${esc(b.remote)}">✕</button></span></li>`).join('');
+    const tags = B.tags.map(t => `<li><span class="gn">🏷 ${esc(t)}</span><span class="gx"><button type="button" data-a="pushtag" data-t="${esc(t)}" title="Push this tag">Push</button><button type="button" data-a="deltag" data-t="${esc(t)}" title="Delete">✕</button></span></li>`).join('');
+    const stashes = B.stashes.map((s, i) => `<li><span class="gn">${esc(s)}</span><span class="gx"><button type="button" data-a="stash-pop" data-i="${i}" title="Apply and remove">Pop</button><button type="button" data-a="stash-apply" data-i="${i}" title="Apply and keep">Apply</button><button type="button" data-a="stash-drop" data-i="${i}" title="Delete">✕</button></span></li>`).join('');
+    const remotes = B.remotes.map(r => `<li><span class="gn">${esc(r.remote)}</span><span class="gd">${esc(r.url)}</span><span class="gx"><button type="button" data-a="delremote-cfg" data-r="${esc(r.remote)}" title="Remove">✕</button></span></li>`).join('');
+    return `<div class="gsec"><h4>Branches<span class="grow"></span><button type="button" data-a="newbranch">+ New branch</button></h4><ul class="glist">${local || '<li class="gempty">No branches yet: make the first commit.</li>'}</ul></div>
+      ${remote ? `<div class="gsec"><h4>On GitHub (remote branches)</h4><ul class="glist">${remote}</ul></div>` : ''}
+      <div class="gsec"><h4>Stashes<span class="grow"></span><button type="button" data-a="stash-push">+ Stash my changes</button></h4><ul class="glist">${stashes || '<li class="gempty">Nothing stashed. A stash puts your uncommitted changes aside, so you can pull or switch branch.</li>'}</ul></div>
+      <div class="gsec"><h4>Tags<span class="grow"></span><button type="button" data-a="tag-here">+ New tag</button></h4><ul class="glist">${tags || '<li class="gempty">No tags.</li>'}</ul></div>
+      <div class="gsec"><h4>Remotes<span class="grow"></span><button type="button" data-a="addremote">+ Add</button></h4><ul class="glist">${remotes || '<li class="gempty">No remote. Use Publish to GitHub, or add one.</li>'}</ul></div>`;
+  }
+  function filesView() {
+    const F = S.files;
+    if (!F) return '<p class="gempty">Loading…</p>';
+    const changed = new Map((S.st ? S.st.files : []).map(f => [f.path, f.kind]));
+    const rows = [];
+    for (const f of F) {
+      const parts = f.path.split('/'), depth = parts.length - 1;
+      let shown = true;
+      for (let i = 1; i <= depth; i++) if (!S.open.has(parts.slice(0, i).join('/'))) { shown = false; break; }
+      if (!shown) continue;
+      const k = changed.get(f.path);
+      rows.push(f.dir
+        ? `<li class="gdir" style="--d:${depth}" data-a="toggledir" data-p="${esc(f.path)}"><span class="tw">${S.open.has(f.path) ? '▾' : '▸'}</span>${esc(parts[depth])}</li>`
+        : `<li class="gfile${SOURCE.test(f.path) ? '' : ' other'}" style="--d:${depth}" data-a="openfile" data-p="${esc(f.path)}" title="${SOURCE.test(f.path) ? 'Open in the editor' : 'Show the text'}"><span class="tw"></span>${esc(parts[depth])}${k ? ` <span class="gk k-${k}">${KIND[k][0]}</span>` : ''}</li>`);
+    }
+    return `<ul class="gtree">${rows.join('') || '<li class="gempty">The folder is empty.</li>'}</ul>${F.length >= 4000 ? '<p class="gnote">Only the first 4,000 files are listed.</p>' : ''}<div id="gPreview"></div>`;
+  }
+  function settingsView() {
+    const s = S.state, g = s.settings, u = s.user;
+    return `<div class="gsec"><h4>GitHub account</h4>${u
+      ? `<p class="gacctrow"><span><b>${esc(u.name)}</b> (${esc(u.login)})<br><small>${esc(u.email)}</small></span><span class="grow"></span><button class="btn" type="button" data-a="signout">Sign out</button></p>`
+      : `<p>Not signed in. <button class="btn primary" type="button" data-a="signin">Sign in to GitHub</button></p>`}
+      ${!s.encrypted && u ? '<p class="gnote">This computer has no system key store, so the sign-in is saved in a file only your user account can read.</p>' : ''}</div>
+      <div class="gsec"><h4>Your name on commits</h4>
+        <label>Name <input type="text" id="gsName" value="${esc(g.name)}" placeholder="${esc(u ? u.name : 'Your name')}"></label>
+        <label>Email <input type="email" id="gsEmail" value="${esc(g.email)}" placeholder="${esc(u ? u.email : 'you@example.com')}"></label>
+        <p class="gnote">Leave empty to use your GitHub name and email.</p></div>
+      <div class="gsec"><h4>Automatic pull and push</h4>
+        <label class="chk"><input type="checkbox" id="gsPull"${g.autoPull ? ' checked' : ''}> Pull new commits from GitHub when the app starts and every <input type="number" id="gsEvery" min="1" max="120" value="${g.pullEvery}" class="gnum"> minutes (only when you have no uncommitted changes)</label>
+        <label class="chk"><input type="checkbox" id="gsPush"${g.autoPush ? ' checked' : ''}> Push after every commit</label>
+        <label class="chk"><input type="checkbox" id="gsSave"${g.commitOnSave ? ' checked' : ''}> Commit (and push) a file every time it is saved</label>
+        <div class="row"><span class="grow"></span><button class="btn primary" type="button" data-a="save-settings">Save settings</button></div></div>
+      ${s.dir ? `<div class="gsec"><h4>This repository</h4><p class="gd">${esc(s.dir)}</p><div class="row"><button class="btn" type="button" data-a="reveal">Show in folder</button>${S.st && S.st.remote ? '<button class="btn" type="button" data-a="open-github">Open on GitHub ↗</button>' : '<button class="btn" type="button" data-a="publish">Publish to GitHub…</button>'}<button class="btn" type="button" data-a="close-repo">Close repository</button></div></div>` : ''}`;
+  }
+
+  /* ---------- diff ---------- */
+  function myers(A, B) {
+    const N = A.length, M = B.length, max = N + M;
+    if (!max) return [];
+    const off = max, v = new Int32Array(2 * max + 2), trace = [];
+    for (let d = 0; d <= max; d++) {
+      if (d > 2500) return null;
+      trace.push(v.slice(off - d, off + d + 1));
+      for (let k = -d; k <= d; k += 2) {
+        let x = (k === -d || (k !== d && v[off + k - 1] < v[off + k + 1])) ? v[off + k + 1] : v[off + k - 1] + 1;
+        let y = x - k;
+        while (x < N && y < M && A[x] === B[y]) { x++; y++; }
+        v[off + k] = x;
+        if (x >= N && y >= M) {
+          let X = N, Y = M; const ops = [];
+          for (let e = trace.length - 1; e >= 0; e--) {
+            const t = trace[e], g = kk => t[kk + e], kk = X - Y;
+            const pk = e === 0 ? 0 : (kk === -e || (kk !== e && g(kk - 1) < g(kk + 1))) ? kk + 1 : kk - 1;
+            const px = e === 0 ? 0 : g(pk), py = px - pk;
+            while (X > px && Y > py) { ops.push(['=', X - 1, Y - 1]); X--; Y--; }
+            if (e > 0) { if (X === px) ops.push(['+', null, Y - 1]); else ops.push(['-', X - 1, null]); }
+            X = px; Y = py;
+          }
+          return ops.reverse();
+        }
+      }
+    }
+    return null;
+  }
+  function diffLines(a, b) {
+    const A = a.split('\n'), B = b.split('\n');
+    let pre = 0; while (pre < A.length && pre < B.length && A[pre] === B[pre]) pre++;
+    let suf = 0; while (suf < A.length - pre && suf < B.length - pre && A[A.length - 1 - suf] === B[B.length - 1 - suf]) suf++;
+    const mid = myers(A.slice(pre, A.length - suf), B.slice(pre, B.length - suf));
+    if (!mid) return null;
+    const ops = [];
+    for (let i = 0; i < pre; i++) ops.push(['=', i, i]);
+    for (const [t, x, y] of mid) ops.push([t, x == null ? null : x + pre, y == null ? null : y + pre]);
+    for (let i = 0; i < suf; i++) ops.push(['=', A.length - suf + i, B.length - suf + i]);
+    return { ops, A, B };
+  }
+  function diffHTML(d, title) {
+    if (!d) return '';
+    if (d.binary) return `<div class="gdiff"><div class="gdh">${esc(title)}</div><p class="gempty">Binary file (or larger than 2 MB): no text diff.</p></div>`;
+    const r = diffLines(d.old || '', d.new || '');
+    if (!r) return `<div class="gdiff"><div class="gdh">${esc(title)}</div><p class="gempty">The change is too large to show here.</p></div>`;
+    const { ops, A, B } = r, CTX = 3, keep = new Uint8Array(ops.length);
+    ops.forEach((o, i) => { if (o[0] !== '=') for (let j = Math.max(0, i - CTX); j <= Math.min(ops.length - 1, i + CTX); j++) keep[j] = 1; });
+    let html = '', gap = false, shown = 0, add = 0, del = 0;
+    ops.forEach(o => { if (o[0] === '+') add++; else if (o[0] === '-') del++; });
+    for (let i = 0; i < ops.length; i++) {
+      if (!keep[i]) { if (!gap) { html += '<tr class="gap"><td></td><td></td><td>⋯</td></tr>'; gap = true; } continue; }
+      gap = false;
+      if (++shown > 3000) { html += '<tr class="gap"><td></td><td></td><td>… the rest is not shown</td></tr>'; break; }
+      const [t, x, y] = ops[i];
+      const text = t === '+' ? B[y] : A[x];
+      html += `<tr class="${t === '+' ? 'add' : t === '-' ? 'del' : ''}"><td>${x == null ? '' : x + 1}</td><td>${y == null ? '' : y + 1}</td><td><span>${t === '=' ? ' ' : t}</span>${esc(text)}</td></tr>`;
+    }
+    return `<div class="gdiff"><div class="gdh">${esc(title)} <span class="add">+${add}</span> <span class="del">−${del}</span></div>${add || del ? `<div class="gdscroll"><table>${html}</table></div>` : '<p class="gempty">No changes in the text (only the file mode or line endings).</p>'}</div>`;
+  }
+  async function showDiff() {
+    const el = $('gDiff'); if (!el || !S.sel) return;
+    const d = await call('diff', { path: S.sel.path, staged: S.sel.staged });
+    if ($('gDiff') && d) $('gDiff').innerHTML = diffHTML(d, S.sel.path + (S.sel.staged ? ' (staged)' : ''));
+  }
+
+  /* ---------- actions ---------- */
+  async function act(a, el) {
+    const ds = el ? el.dataset : {};
+    const st = S.st;
+    switch (a) {
+      case 'close': closePanel(); return;
+      case 'signin': return signIn();
+      case 'signout': if (await ask({ title: 'Sign out of GitHub?', text: 'You can still commit, but not pull or push until you sign in again.', ok: 'Sign out' })) { await call('logout'); say('Signed out.'); refresh(); } return;
+      case 'open': { const r = await call('open-folder', null, 'Opening'); if (r) { S.tab = 'changes'; say(r.isRepo ? '' : 'This folder is not a repository yet.'); refresh(true); } return; }
+      case 'recent': { const r = await call('open-dir', { dir: ds.d }); if (r) { S.tab = 'changes'; refresh(true); } return; }
+      case 'clone': return cloneDlg();
+      case 'init': if (await call('init', null, 'Creating the repository')) { say('The folder is now a Git repository. Commit your files to save the first version.', 'ok'); refresh(true); } return;
+      case 'close-repo': await call('close'); refresh(true); return;
+      case 'repo-menu': return repoMenu(el);
+      case 'publish': return publishDlg();
+      case 'tab-changes': case 'tab-history': case 'tab-branches': case 'tab-files': case 'tab-settings':
+        S.tab = a.slice(4); if (panel.hidden) openPanel(); else refresh(); return;
+      case 'select': S.sel = { path: ds.p, staged: ds.s === '1' }; draw(); showDiff(); return;
+      case 'stage': await call('stage', { paths: [ds.p] }); return refresh();
+      case 'unstage': await call('unstage', { paths: [ds.p] }); return refresh();
+      case 'stage-all': await call('stage', { paths: st.files.filter(f => f.unstaged || f.kind === 'untracked').map(f => f.path) }); return refresh();
+      case 'unstage-all': await call('unstage', { paths: st.files.filter(f => f.staged).map(f => f.path) }); return refresh();
+      case 'discard': case 'discard-all': {
+        const paths = a === 'discard' ? [ds.p] : st.files.filter(f => f.unstaged || f.kind === 'untracked').map(f => f.path);
+        const nNew = st.files.filter(f => paths.includes(f.path) && f.kind === 'untracked').length;
+        if (!(await ask({ title: `Discard ${paths.length === 1 ? 'the changes in ' + paths[0] : 'all ' + paths.length + ' changes'}?`, text: `This cannot be undone.${nNew ? ` ${nNew} new file(s) will be deleted.` : ''}`, ok: 'Discard', danger: true }))) return;
+        await call('discard', { paths }); S.sel = null;
+        await reloadOpen(paths); return refresh();
+      }
+      case 'commit': case 'commit-push': {
+        const ta = $('gCommitMsg'), msg = (ta ? ta.value : draft).trim();
+        if (!msg) { say('Write a commit message first.', 'err'); if (ta) ta.focus(); return; }
+        if (window.PGDoc && window.PGDoc.dirty() && window.PGDoc.path() && st.dir && window.PGDoc.path().startsWith(st.dir)) say('Note: the file in the editor has unsaved changes; they are not part of this commit.', '');
+        const amend = $('gAmend') && $('gAmend').checked;
+        const staged = st.files.some(f => f.staged);
+        const r = await call('commit', { message: msg, amend, all: !staged }, 'Committing');
+        if (!r) return;
+        draft = ''; S.sel = null; S.log = null;
+        say(`Committed ${r.oid.slice(0, 7)}.`, 'ok');
+        if (st.remote && (a === 'commit-push' || S.state.settings.autoPush)) await doPush();
+        return refresh();
+      }
+      case 'pull': return doPull();
+      case 'push': return doPush();
+      case 'fetch': if (await call('fetch', null, 'Fetching')) say('Up to date with ' + (st.remote || 'the remote') + '.', 'ok'); S.log = null; S.br = null; return refresh();
+      case 'sync': if (st.behind) { if (!(await doPull())) return; } if (S.st.ahead || !S.st.tracking) await doPush(); return;
+      case 'merge-abort': if (await ask({ title: 'Abort the merge?', text: 'Your files go back to how they were before the merge.', ok: 'Abort merge', danger: true })) { await call('merge-abort'); await reloadOpen(st.files.map(f => f.path)); refresh(true); } return;
+      case 'openfile': return openFile(ds.p);
+      case 'logsel': {
+        if (S.logSel && S.logSel.oid === ds.o) { S.logSel = null; return draw(); }
+        S.logSel = { oid: ds.o, files: null, path: null }; draw();
+        const r = await call('commit-files', { oid: ds.o });
+        if (r && S.logSel && S.logSel.oid === ds.o) { S.logSel.files = r.files; draw(); }
+        return;
+      }
+      case 'logfile': {
+        S.logSel.path = ds.p; draw();
+        const d = await call('commit-diff', { oid: S.logSel.oid, path: ds.p });
+        if (d && $('gLogDiff')) $('gLogDiff').innerHTML = diffHTML(d, ds.p);
+        return;
+      }
+      case 'copy': try { await (D.copy ? D.copy(ds.o) : navigator.clipboard.writeText(ds.o)); say('Copied ' + ds.o.slice(0, 7) + '.', 'ok'); } catch (_) {} return;
+      case 'newbranch': case 'branch-here': {
+        const v = await ask({ title: a === 'branch-here' ? 'New branch at ' + ds.o.slice(0, 7) : 'New branch', text: a === 'newbranch' ? `It starts from the current branch (${esc(S.br ? S.br.current : st.branch)}).` : '', fields: [{ label: 'Name', placeholder: 'e.g. feature/sorting' }, { type: 'check', label: 'Switch to it', value: true }], ok: 'Create' });
+        if (!v || !v[0]) return;
+        if (await call('branch-create', { name: v[0], from: ds.o || undefined, checkout: v[1] })) { say(`Branch ${v[0]} created.`, 'ok'); S.br = null; S.log = null; refresh(); }
+        return;
+      }
+      case 'switch': if (await call('checkout', { ref: ds.b }, 'Switching branch')) { say('Switched to ' + ds.b.replace(/^[\w.-]+\//, '') + '.', 'ok'); await reloadOpen(null); refresh(true); } return;
+      case 'merge': {
+        if (!(await ask({ title: `Merge ${ds.b} into ${S.br.current}?`, ok: 'Merge' }))) return;
+        const r = await call('merge', { theirs: ds.b }, 'Merging');
+        if (r) { if (r.conflicts) say(`Conflicts in ${r.conflicts.join(', ')}. Fix them in the editor, then commit.`, 'err'); else say(r.already ? 'Already merged.' : r.fastForward ? 'Fast-forwarded.' : 'Merged.', 'ok'); await reloadOpen(null); S.tab = 'changes'; refresh(true); }
+        return;
+      }
+      case 'rename': { const v = await ask({ title: 'Rename branch ' + ds.b, fields: [{ label: 'New name', value: ds.b }], ok: 'Rename' }); if (v && v[0] && v[0] !== ds.b && await call('branch-rename', { from: ds.b, to: v[0] })) { S.br = null; refresh(); } return; }
+      case 'delbranch': if (await ask({ title: 'Delete the branch ' + ds.b + '?', text: 'Commits that are only on this branch will be lost.', ok: 'Delete', danger: true }) && await call('branch-delete', { name: ds.b })) { S.br = null; refresh(); } return;
+      case 'delremote': if (await ask({ title: `Delete ${ds.b} on ${ds.r}?`, text: 'The branch is removed from GitHub for everyone.', ok: 'Delete', danger: true }) && await call('remote-branch-delete', { remote: ds.r, branch: ds.b }, 'Deleting')) { await call('fetch'); S.br = null; refresh(); } return;
+      case 'tag-here': {
+        const v = await ask({ title: ds.o ? 'Tag ' + ds.o.slice(0, 7) : 'New tag on the current commit', fields: [{ label: 'Name', placeholder: 'e.g. v1.0' }, { label: 'Message (optional, makes an annotated tag)' }, { type: 'check', label: 'Push it to GitHub', value: !!st.remote }], ok: 'Create tag' });
+        if (!v || !v[0]) return;
+        if (await call('tag-create', { name: v[0], message: v[1], oid: ds.o || undefined })) { if (v[2]) await call('tag-push', { name: v[0] }, 'Pushing the tag'); say('Tag ' + v[0] + ' created.', 'ok'); S.br = null; S.log = null; refresh(); }
+        return;
+      }
+      case 'pushtag': if (await call('tag-push', { name: ds.t }, 'Pushing the tag')) say('Tag pushed.', 'ok'); return;
+      case 'deltag': if (await ask({ title: 'Delete the tag ' + ds.t + '?', text: 'Only on this computer.', ok: 'Delete', danger: true }) && await call('tag-delete', { name: ds.t })) { S.br = null; refresh(); } return;
+      case 'stash-push': { const v = await ask({ title: 'Stash your changes', text: 'Your uncommitted changes are put aside and the files go back to the last commit. Pop the stash to get them back.', fields: [{ label: 'Note (optional)' }], ok: 'Stash' }); if (v && await call('stash', { op: 'push', message: v[0] }, 'Stashing')) { await reloadOpen(null); S.br = null; refresh(); } return; }
+      case 'stash-pop': case 'stash-apply': case 'stash-drop':
+        if (a === 'stash-drop' && !(await ask({ title: 'Delete this stash?', ok: 'Delete', danger: true }))) return;
+        if (await call('stash', { op: a.slice(6), index: +ds.i }, 'Applying')) { await reloadOpen(null); S.br = null; refresh(); }
+        return;
+      case 'addremote': { const v = await ask({ title: 'Add a remote', fields: [{ label: 'Name', value: st.remote ? 'upstream' : 'origin' }, { label: 'Address', placeholder: 'https://github.com/user/project.git' }], ok: 'Add' }); if (v && v[0] && v[1] && await call('remote-add', { name: v[0], url: v[1] })) { S.br = null; refresh(); } return; }
+      case 'delremote-cfg': if (await ask({ title: 'Remove the remote ' + ds.r + '?', text: 'Only the link is removed; nothing on GitHub changes.', ok: 'Remove', danger: true }) && await call('remote-remove', { name: ds.r })) { S.br = null; refresh(); } return;
+      case 'toggledir': if (S.open.has(ds.p)) S.open.delete(ds.p); else S.open.add(ds.p); draw(); return;
+      case 'save-settings': {
+        const r = await call('settings', { name: $('gsName').value, email: $('gsEmail').value, autoPull: $('gsPull').checked, pullEvery: +$('gsEvery').value, autoPush: $('gsPush').checked, commitOnSave: $('gsSave').checked });
+        if (r) { S.state.settings = r; say('Settings saved.', 'ok'); }
+        return;
+      }
+      case 'reveal': return call('reveal');
+      case 'open-github': return call('open-github');
+    }
+  }
+  async function doPull() {
+    const r = await call('pull', null, 'Pulling');
+    if (!r) return false;
+    if (r.conflicts) say(`Conflicts in ${r.conflicts.join(', ')}. Fix them, save, then commit to finish the merge.`, 'err');
+    else say(r.pulled ? `Pulled ${r.pulled} commit(s).` : 'Already up to date.', 'ok');
+    await reloadOpen(r.changed || null);
+    S.log = null; S.br = null; S.files = null;
+    await refresh();
+    return !r.conflicts;
+  }
+  async function doPush() {
+    const r = await call('push', {}, 'Pushing');
+    if (r) say('Pushed to ' + (S.st.remote || 'the remote') + '.', 'ok');
+    S.log = null; S.br = null;
+    await refresh();
+    return !!r;
+  }
+  // after a pull, a discard or a branch switch, reload the file in the editor if it changed on disk
+  async function reloadOpen(paths) {
+    const P = window.PGDoc; if (!P || !P.path() || !S.st) return;
+    const cur = P.path(), dir = S.st.dir;
+    if (!cur.startsWith(dir)) return;
+    const rel = cur.slice(dir.length + 1).split(/[\\/]/).join('/');
+    if (paths && !paths.some(p => p === cur || p === rel || p.endsWith(rel))) return;
+    const r = await D.git('read', { path: rel });
+    if (!r.ok || r.data.text == null) return;
+    const res = P.reload(cur, r.data.text);
+    if (res === 'dirty') say(`${rel} changed on disk, but the editor has unsaved changes, so it was not reloaded.`, 'err');
+  }
+  async function openFile(rel) {
+    const r = await call('read', { path: rel });
+    if (!r) return;
+    if (r.text == null) { say('This is a binary file, so it cannot be shown.', 'err'); return; }
+    if (SOURCE.test(rel) && window.PGDoc) { if (await window.PGDoc.open(r.path, r.text)) say('Opened ' + rel + '.', ''); return; }
+    const pv = $('gPreview') || $('gDiff');
+    if (pv) pv.innerHTML = `<div class="gdiff"><div class="gdh">${esc(rel)}</div><pre class="gpre">${esc(r.text.slice(0, 200000))}</pre></div>`;
+  }
+  function repoMenu(anchor) {
+    const old = document.querySelector('.gmenu'); if (old) { old.remove(); return; }
+    const m = document.createElement('div');
+    m.className = 'gmenu';
+    const recent = (S.state.settings.recent || []).filter(r => r !== S.state.dir);
+    m.innerHTML = `<button type="button" data-a="open">Open a folder…</button><button type="button" data-a="clone">Clone from GitHub…</button>${S.st && !S.st.remote ? '<button type="button" data-a="publish">Publish to GitHub…</button>' : ''}<button type="button" data-a="reveal">Show in folder</button><button type="button" data-a="close-repo">Close repository</button>${recent.length ? '<hr>' + recent.map(r => `<button type="button" data-a="recent" data-d="${esc(r)}">${esc(r.split(/[\\/]/).pop())}<small>${esc(r)}</small></button>`).join('') : ''}`;
+    const r = anchor.getBoundingClientRect(), pr = panel.getBoundingClientRect();
+    m.style.left = (r.left - pr.left) + 'px'; m.style.top = (r.bottom - pr.top + 4) + 'px';
+    panel.appendChild(m);
+    setTimeout(() => document.addEventListener('click', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
+  }
+
+  /* ---------- sign-in, clone, publish ---------- */
+  async function signIn() {
+    const s = S.state || await call('state');
+    const d = document.createElement('dialog');
+    d.className = 'gdlg';
+    d.innerHTML = `<h3>Sign in to GitHub</h3>
+      ${s && s.deviceFlow ? `<div class="gopt"><b>With your browser</b><p>GitHub opens in your browser; type the code shown here.</p><div class="gcode" id="gDevCode"></div><button class="btn primary" type="button" id="gDev">Sign in with the browser</button></div><hr>` : ''}
+      <div class="gopt"><b>With a personal access token</b><p>1. <a href="#" id="gTokPage">Create a token on GitHub</a> (the page opens with the right permissions: <code>repo</code>, <code>read:user</code>, <code>user:email</code>).<br>2. Copy it and paste it here.</p>
+        <input type="password" id="gTok" placeholder="ghp_… or github_pat_…" autocomplete="off" spellcheck="false"><div class="row"><span class="err" id="gTokErr"></span><span class="grow"></span><button class="btn" type="button" id="gCancel">Cancel</button><button class="btn primary" type="button" id="gTokGo">Sign in</button></div></div>
+      <p class="gnote">The sign-in is kept on this computer, encrypted by the system, and sent only to github.com.</p>`;
+    document.body.appendChild(d);
+    let polling = false;
+    const done = async () => { if (polling) await D.git('login-device-cancel'); d.close(); d.remove(); refresh(); };
+    d.addEventListener('cancel', e => { e.preventDefault(); done(); });
+    d.querySelector('#gCancel').onclick = done;
+    d.querySelector('#gTokPage').onclick = e => { e.preventDefault(); D.git('token-page'); };
+    d.querySelector('#gTokGo').onclick = async () => {
+      const err = d.querySelector('#gTokErr'); err.textContent = 'Checking…';
+      const r = await D.git('login-token', { token: d.querySelector('#gTok').value });
+      if (!r.ok) { err.textContent = r.error; return; }
+      say(`Signed in as ${r.data.login}.`, 'ok'); done();
+    };
+    d.querySelector('#gTok').onkeydown = e => { if (e.key === 'Enter') d.querySelector('#gTokGo').click(); };
+    const dev = d.querySelector('#gDev');
+    if (dev) dev.onclick = async () => {
+      dev.disabled = true;
+      const r = await D.git('login-device-start');
+      if (!r.ok) { d.querySelector('#gDevCode').textContent = r.error; dev.disabled = false; return; }
+      d.querySelector('#gDevCode').innerHTML = `<span>${esc(r.data.user_code)}</span><small>Waiting for you to approve in the browser…</small>`;
+      if (D.copy) D.copy(r.data.user_code);
+      polling = true;
+      const w = await D.git('login-device-wait', { d: r.data._d });
+      polling = false;
+      if (!w.ok) { d.querySelector('#gDevCode').textContent = w.error; dev.disabled = false; return; }
+      say(`Signed in as ${w.data.login}.`, 'ok'); done();
+    };
+    d.showModal();
+    setTimeout(() => (dev || d.querySelector('#gTok')).focus(), 0);
+  }
+  async function cloneDlg() {
+    S.state = (await call('state')) || S.state;   // the sign-in may have changed since the panel last looked
+    const d = document.createElement('dialog');
+    d.className = 'gdlg wide';
+    d.innerHTML = `<h3>Clone a repository</h3>
+      <label>Address <input type="text" id="gUrl" placeholder="https://github.com/user/project.git" spellcheck="false"></label>
+      <div id="gRepos">${S.state && S.state.signedIn ? '<p class="gempty">Loading your repositories…</p>' : '<p class="gnote">Sign in to GitHub to choose from your own repositories, including private ones.</p>'}</div>
+      <div class="row"><span class="err" id="gCloneErr"></span><span class="grow"></span><button class="btn" type="button" id="gCancel">Cancel</button><button class="btn primary" type="button" id="gGo">Clone…</button></div>`;
+    document.body.appendChild(d);
+    const done = () => { d.close(); d.remove(); };
+    d.addEventListener('cancel', e => { e.preventDefault(); done(); });
+    d.querySelector('#gCancel').onclick = done;
+    d.querySelector('#gGo').onclick = async () => {
+      const url = d.querySelector('#gUrl').value.trim();
+      if (!url) return;
+      d.querySelector('#gCloneErr').textContent = 'Choose where to put it…';
+      const r = await D.git('clone', { url });
+      if (!r.ok) { d.querySelector('#gCloneErr').textContent = r.error; return; }
+      if (!r.data) { d.querySelector('#gCloneErr').textContent = ''; return; }
+      done(); S.tab = 'files'; say('Cloned into ' + r.data.dir + '.', 'ok'); if (panel.hidden) openPanel(); else refresh(true);
+    };
+    d.showModal(); d.querySelector('#gUrl').focus();
+    if (S.state && S.state.signedIn) {
+      const r = await D.git('repos');
+      const box = d.querySelector('#gRepos');
+      if (!box) return;
+      if (!r.ok) { box.innerHTML = `<p class="err">${esc(r.error)}</p>`; return; }
+      box.innerHTML = `<input type="search" id="gFind" placeholder="Search your repositories" aria-label="Search"><ul class="grepos">${r.data.map(x => `<li><button type="button" data-u="${esc(x.url)}"><b>${esc(x.full)}</b>${x.private ? ' <i>private</i>' : ''}<small>${esc(x.description)}</small></button></li>`).join('')}</ul>`;
+      box.querySelector('ul').onclick = e => { const b = e.target.closest('button[data-u]'); if (b) { d.querySelector('#gUrl').value = b.dataset.u; box.querySelectorAll('button.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); } };
+      box.querySelector('ul').ondblclick = e => { if (e.target.closest('button[data-u]')) d.querySelector('#gGo').click(); };
+      box.querySelector('#gFind').oninput = e => { const q = e.target.value.toLowerCase(); box.querySelectorAll('li').forEach(li => { li.hidden = !li.textContent.toLowerCase().includes(q); }); };
+    }
+  }
+  async function publishDlg() {
+    if (!S.state.signedIn) { say('Sign in to GitHub first.', 'err'); return signIn(); }
+    const name = (S.st ? S.st.name : 'project').replace(/[^\w.-]+/g, '-');
+    const v = await ask({ title: 'Publish to GitHub', text: 'Creates a new repository on your GitHub account and pushes this one to it.', fields: [{ label: 'Repository name', value: name }, { label: 'Description (optional)' }, { type: 'check', label: 'Private (only you and people you invite can see it)', value: true }], ok: 'Publish' });
+    if (!v || !v[0]) return;
+    const r = await call('create-github', { name: v[0], description: v[1], private: v[2] }, 'Publishing');
+    if (r) { say(r.pushed ? 'Published: ' + r.url : 'Created ' + r.url + '. Commit your files, then push.', 'ok'); refresh(true); }
+  }
+
+  /* ---------- events from the panel, the menu and the app ---------- */
+  panel.addEventListener('click', e => {
+    const el = e.target.closest('[data-a]');
+    if (!el || !panel.contains(el)) return;
+    e.preventDefault(); e.stopPropagation();
+    const m = document.querySelector('.gmenu'); if (m && el.closest('.gmenu')) m.remove();
+    act(el.dataset.a, el);
+  });
+  D.onMenu(a => {
+    if (!a.startsWith('git:')) return;
+    const what = a.slice(4);
+    if (what === 'panel') return panel.hidden ? openPanel() : closePanel();
+    if (panel.hidden) openPanel();
+    const go = { commit: () => { S.tab = 'changes'; refresh().then(() => { const t = $('gCommitMsg'); if (t) t.focus(); }); }, pull: () => doPull(), push: () => doPush(), fetch: () => act('fetch'),
+      open: () => act('open'), clone: () => cloneDlg(), publish: () => publishDlg(), signin: () => signIn(), settings: () => act('tab-settings') }[what];
+    if (go) setTimeout(go, 50);
+  });
+  D.onGit(async ev => {
+    if (ev.type === 'progress') { if (S.busy) { S.progress = ev.total ? `${ev.phase} ${Math.round(ev.loaded / ev.total * 100)}%` : ev.phase; drawMsg(); } return; }
+    if (ev.type === 'pulled') { say(`Pulled ${ev.n} new commit(s) from GitHub.`, 'ok'); await reloadOpen(ev.changed); S.log = null; S.files = null; }
+    if (ev.type === 'behind') say(`GitHub has ${ev.n} new commit(s). Commit or stash your changes, then pull.`, '');
+    if (ev.type === 'conflict') say(`Pulling found conflicts in ${ev.files.join(', ')}.`, 'err');
+    refresh();
+  });
+  if (window.PGDoc) {
+    // a file opened from a repository folder: the panel follows that repository
+    window.PGDoc.onOpened(async p => { const r = await D.git('detect', { file: p }); if (r.ok && r.data) refresh(true); });
+    window.PGDoc.onSaved(async p => {
+      const s = S.state || await call('state');
+      if (!s || !s.dir) return;
+      if (s.settings.commitOnSave) {
+        const r = await D.git('quick-commit', { file: p });
+        if (r.ok && r.data && r.data.oid) say(`Committed ${p.split(/[\\/]/).pop()}${r.data.pushed ? ' and pushed it' : ''}.${r.data.error ? ' Push failed: ' + r.data.error : ''}`, r.data.error ? 'err' : 'ok');
+        else if (!r.ok) say(r.error, 'err');
+      }
+      refresh();
+    });
+  }
+  D.onExam(on => { exam = on; if (on) closePanel(); });
+  D.examState().then(on => { exam = on; });
+  refresh();
+})();

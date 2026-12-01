@@ -154,6 +154,7 @@ const kit = readFileSync(join(root, 'editor-kit.js'), 'utf8')
 if (/^\s*const (ASTYLE|RUFF|FONT_CSS) = .*https?:/m.test(kit)) throw new Error('editor-kit.js still points to the internet');
 writeFileSync(join(web, 'editor-kit.js'), kit);
 cpSync(join(root, 'circuit-designer.js'), join(web, 'circuit-designer.js'));
+for (const f of ['git-panel.js', 'git-panel.css']) cpSync(join(root, f), join(web, f));   // Git panel (desktop only)
 
 // the pages and their scripts, with CDN addresses rewritten
 const localPage = f => readFileSync(join(root, f), 'utf8')

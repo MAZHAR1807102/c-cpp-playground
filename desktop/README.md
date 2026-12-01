@@ -8,6 +8,8 @@ The playground (C, C++, Java, Python) wrapped in [Electron](https://www.electron
 - `main.js` serves `web/` from the private `app://` scheme (module workers and WebAssembly need a real origin), blocks all `http(s)` requests, and handles the menu, files, the unsaved-changes prompt and exam mode.
 - `preload.js` gives the page `window.desktop`. The page shows New/Open/Save and listens for exam mode only when that exists, so the website is unaffected.
 - Exam mode is stored in `settings.json` in the app's user-data folder, with the password hashed by scrypt.
+- `git.js` is the Git and GitHub back end, run in the main process with [isomorphic-git](https://isomorphic-git.org/) (pure JavaScript, so users need no git installed). The page (`../git-panel.js`, `../git-panel.css`) asks for each action through one `git` message; the page itself stays offline. The GitHub token is encrypted with Electron's `safeStorage` (`github-token.bin` in the user-data folder) and is only sent to github.com. Git settings (auto-pull, auto-push, commit on save, name and email, recent repositories) are kept in `settings.json`.
+- "Sign in with the browser" (GitHub's device flow) appears only when a GitHub OAuth App Client ID is set: `GITHUB_CLIENT_ID` in `git.js`, or the `PLAYGROUND_GITHUB_CLIENT_ID` environment variable. Without one, users sign in with a personal access token.
 
 ## Commands
 
