@@ -21,7 +21,8 @@
       if (!shown) { show(false); return; }
       const cr = container.getBoundingClientRect(), ar = a.getBoundingClientRect(), br = b.getBoundingClientRect();
       if (dir === 'x') {
-        if (ar.right > br.left + 2 || ar.width < 2 || br.width < 2) { show(false); return; }
+        // (a wide gap means something else sits between a and b, such as a drawer: that pair has its own handle)
+        if (ar.right > br.left + 2 || br.left - ar.right > 60 || ar.width < 2 || br.width < 2) { show(false); return; }
         const top = Math.max(ar.top, br.top), bottom = Math.min(ar.bottom, br.bottom);
         if (bottom - top < 20) { show(false); return; }
         show(true);

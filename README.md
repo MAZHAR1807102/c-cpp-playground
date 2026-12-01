@@ -131,6 +131,12 @@ For computers with no internet, such as an exam hall, the playground is also a d
 - **Files:** New, Open… and Save (Ctrl/Cmd + N, O, S) work with `.c`, `.cpp`, `.java` and `.py` files, and with `.ipynb` notebooks in the notebook. Closing with unsaved changes asks first.
 - **Pages:** **View → Code editor** (Ctrl/Cmd + 1), **Algorithm animations** (Ctrl/Cmd + 2), **C++ STL guide** (Ctrl/Cmd + 3) and **Notebook** (Ctrl/Cmd + 4) and **Practice** (Ctrl/Cmd + 5); **Window** chooses which tabs are shown. Exam mode hides the animations, the STL guide and Practice along with the other aids.
 - **Notebook:** The app carries numpy, pandas, scipy, scikit-learn, matplotlib, seaborn, statsmodels, sympy, networkx and openpyxl, so the notebook works offline; other libraries need the website.
+- **Work in a folder:** **File → Open Folder…** (Ctrl/Cmd + Shift + O) opens any folder on the computer in the **Explorer** beside the code (Ctrl/Cmd + Shift + E shows or hides it).
+  - Click a file to edit it. Programs (`.c`, `.cpp`, `.h`, `.java`, `.py`) run as you type; other text files (notes, input data, README) are edited but not run.
+  - **New file** (Ctrl/Cmd + Alt + N) creates it in the selected folder and opens it; **Save** (Ctrl/Cmd + S) writes straight into the folder, with no dialog. Turn on **Auto-save** to save a moment after you stop typing.
+  - The Explorer also creates folders and renames, duplicates, moves (drag and drop) and deletes files (right-click for everything); Open and Save As start in the open folder.
+  - The folder, and the file you were editing, open again the next time the app starts.
+  - Exam mode keeps folder work (students can open, write and save their files) but switches Git off.
 - **Git and GitHub:** the **Git** button (or the **Git** menu, Ctrl/Cmd + Shift + G) opens a panel beside the editor. Git is built in, so nothing else has to be installed.
   - **Sign in** to GitHub with a personal access token (the panel opens GitHub's token page with the right permissions). The sign-in is kept encrypted by the system and sent only to github.com.
   - **Open** a folder, **clone** one of your repositories (private ones too) from a list, or **publish** a folder as a new GitHub repository.

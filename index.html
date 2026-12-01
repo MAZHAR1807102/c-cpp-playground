@@ -68,6 +68,8 @@ select{font:14px "JetBrains Mono",monospace; color:var(--ink); background:var(--
 .edbody{flex:1; min-height:0; display:flex}
 .fdrawer{width:var(--fdw,200px); flex:none; border-right:1px solid var(--line); background:var(--gutter); overflow:auto; display:flex; flex-direction:column; gap:6px; padding:8px}
 .fdrawer[hidden]{display:none}
+.explorer{width:var(--exw,240px); flex:none; border-right:1px solid var(--line); background:var(--gutter); overflow:hidden; display:flex; flex-direction:column}
+.explorer[hidden]{display:none}
 .fdrawer ul{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:1px}
 .fdrawer li{display:flex; align-items:center; gap:4px; padding:4px 6px; border-radius:6px; cursor:pointer; font:12.5px "JetBrains Mono",monospace; color:var(--ink); text-transform:none; letter-spacing:0}
 .fdrawer li:hover{background:color-mix(in oklab,var(--ink) 7%,transparent)}
@@ -244,8 +246,9 @@ kbd{font:600 .75rem "JetBrains Mono",monospace; border:1px solid var(--line); bo
 
   <div class="main">
     <section class="pane" aria-label="Editor">
-      <div class="phead"><button type="button" class="fbtn" id="filesBtn" aria-pressed="false" title="The files of this program: add classes, headers and modules">☰ Files<b id="filesN"></b></button><span id="fname">main.cpp</span><button type="button" class="ek-chip" id="nameChip" hidden></button><span class="r"><span id="pos"></span><button type="button" class="fbtn" id="fmtBtn" title="Format the code: AStyle for C, C++ and Java, Ruff for Python (Shift + Alt + F)">{ } Format</button><button type="button" class="fbtn" id="edSet" title="Editor settings: font, text size, tabs, formatting style, naming style, shortcuts">Aa</button></span></div>
+      <div class="phead"><button type="button" class="fbtn" id="explBtn" hidden aria-pressed="false" title="Explorer: the files of the open folder (Ctrl + Shift + E)"><svg class="gico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.2h8.5A1.5 1.5 0 0 1 21 8.7V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/></svg> Explorer</button><button type="button" class="fbtn" id="filesBtn" aria-pressed="false" title="The files of this program: add classes, headers and modules">☰ Files<b id="filesN"></b></button><span id="fname">main.cpp</span><button type="button" class="ek-chip" id="nameChip" hidden></button><span class="r"><span id="pos"></span><button type="button" class="fbtn" id="fmtBtn" title="Format the code: AStyle for C, C++ and Java, Ruff for Python (Shift + Alt + F)">{ } Format</button><button type="button" class="fbtn" id="edSet" title="Editor settings: font, text size, tabs, formatting style, naming style, shortcuts">Aa</button></span></div>
       <div class="edbody" id="edbody">
+        <aside class="explorer" id="explorer" hidden aria-label="Explorer"></aside>
         <aside class="fdrawer" id="fdrawer" hidden aria-label="Files">
           <ul id="flist"></ul>
           <div class="fnew"><span>New file</span><select id="fkind" aria-label="Kind of file"></select><input type="text" id="fname2" placeholder="Name, e.g. Animal" aria-label="Name"><button class="btn" type="button" id="fadd">Add</button></div>
@@ -1338,6 +1341,7 @@ print("best:", best[0])
   const engineOf = l => isClang(l) ? 'clang' : l;
   const ENGINE_NAME = { clang: 'the C/C++ compiler', python: 'Python', java: 'Java' };
   const engines = { clang: { state: 'idle' }, python: { state: 'idle' }, java: { state: 'idle' } };   // idle, loading or ready
+  let plainFile = null;   // desktop app: the name of an open file that is not a program (README.md, data.txt): it is edited, not run
   let busy = false, pending = false, wantRun = false, reqId = 0, timer = null, reqSrc = '', reqFiles = [], reqLang = lang, javaMap = null;
   const fmtMs = ms => ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(1) + ' s';
 
@@ -1364,6 +1368,7 @@ print("best:", best[0])
   function schedule(ms) { clearTimeout(timer); timer = setTimeout(runNow, ms); }
   function runNow() {
     clearTimeout(timer);
+    if (plainFile) { status('', 'Text file'); exitBadge(null); $('out').innerHTML = `<span class="m">${esc(plainFile)} is a text file, so it is not run. Open a .c, .cpp, .java or .py file to run a program.</span>`; return; }
     const eng = engineOf(lang);
     if (engines[eng].state !== 'ready') { wantRun = true; ensureEngine(eng); return; }
     if (busy) { pending = true; return; }
@@ -1702,6 +1707,11 @@ print("best:", best[0])
     // output above input
     Split.handle(rightEl, outPane, inPane, 'y', (px, d) => { const total = d.ar.height + d.br.height; const h = clamp(total - px, 70, total - 70); setVar(rightEl, '--inh', h + 'px'); S.set('ed.input', Math.round(h)); },
       () => { setVar(rightEl, '--inh'); S.del('ed.input'); });
+    // the Explorer's width
+    const ew = S.get('explorer'); if (ew) setVar($('edbody'), '--exw', ew + 'px');
+    for (const next of [$('fdrawer'), $('editor')])
+      Split.handle($('edbody'), $('explorer'), next, 'x', px => { const w = clamp(px, 160, 520); setVar($('edbody'), '--exw', w + 'px'); S.set('explorer', Math.round(w)); refresh(); },
+        () => { setVar($('edbody'), '--exw'); S.del('explorer'); refresh(); });
     // the file drawer's width
     Split.handle($('edbody'), $('fdrawer'), $('editor'), 'x', px => { const w = clamp(px, 130, 420); setVar($('edbody'), '--fdw', w + 'px'); S.set('drawer', Math.round(w)); refresh(); },
       () => { setVar($('edbody'), '--fdw'); S.del('drawer'); refresh(); });
@@ -1735,6 +1745,11 @@ print("best:", best[0])
     }
     keepTextOnToggle = () => !!path;
     cm.on('changes', update);
+    let autoSave = store.get('autosave') === '1', autoTimer = null;
+    cm.on('changes', () => {
+      clearTimeout(autoTimer);
+      if (autoSave && path && cm.getDoc() === mainDoc) autoTimer = setTimeout(() => { if (path && mainDoc.getValue() !== saved) doSave(false, true); }, 900);
+    });
     document.querySelector('.seg').addEventListener('click', () => setTimeout(update, 0));
     async function doOpen() {
       const r = await D.openFile();
@@ -1742,24 +1757,32 @@ print("best:", best[0])
       openText(r.path, r.content);
     }
     const savedHooks = [], openedHooks = [];
-    async function doSave(saveAs) {
+    async function doSave(saveAs, auto) {
       const content = mainDoc.getValue();
       const p = await D.saveFile({ path: saveAs ? null : path, content, suggested: path ? base(path) : defaultName() });
       if (!p) return false;
       path = p; saved = content;
+      store.set('lastfile', p);
+      const wasPlain = plainFile;
+      plainFile = PROGRAM.test(p) ? null : base(p);
       const l = langOf(p);
       if (l !== lang) { setLang(l, true); schedule(0); }
+      if (!!wasPlain !== !!plainFile) { cm.setOption('mode', plainFile ? 'text/plain' : LANGS[lang].mode); schedule(0); }
       update();
-      savedHooks.forEach(fn => fn(p));
+      savedHooks.forEach(fn => fn(p, { auto: !!auto }));
       return true;
     }
+    const PROGRAM = /\.(c|h|cpp|cc|cxx|c\+\+|hpp|hh|hxx|java|py)$/i;
     function openText(p, text) {
+      plainFile = PROGRAM.test(p) ? null : base(p);
       const l = langOf(p);
       if (l !== lang) setLang(l, true);
+      cm.setOption('mode', plainFile ? 'text/plain' : LANGS[lang].mode);
       path = p; saved = text;
       setExample('');
       stopPractice();
       showFile(''); cm.setValue(text); cm.clearHistory(); update(); schedule(0);
+      store.set('lastfile', p);   // the Explorer opens it again with its folder when the app restarts
       openedHooks.forEach(fn => fn(p));
     }
     // used by the Git panel (git-panel.js): open a file of the repository, reload one that a pull changed
@@ -1775,6 +1798,8 @@ print("best:", best[0])
       },
       onSaved: fn => savedHooks.push(fn),
       onOpened: fn => openedHooks.push(fn),
+      save: () => doSave(false),
+      autoSave(on) { if (on != null) { autoSave = !!on; store.set('autosave', on ? '1' : '0'); if (on && path && mainDoc.getValue() !== saved) doSave(false, true); } return autoSave; },
       // the file (or a folder holding it) was renamed or moved: keep editing it at its new place
       moved(from, to) {
         if (!path) return;
@@ -1796,7 +1821,7 @@ print("best:", best[0])
       if (!(await D.discardOk())) return;
       setExample('');
       stopPractice();
-      path = null;
+      path = null; plainFile = null; cm.setOption('mode', LANGS[lang].mode);
       showFile(''); cm.setValue(EXAMPLES[lang]['Hello, world'][0]); cm.clearHistory();
       saved = mainDoc.getValue(); $('stdin').value = ''; store.set('stdin.' + lang, '');
       update(); schedule(0);

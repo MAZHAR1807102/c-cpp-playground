@@ -6,14 +6,16 @@
   const D = window.desktop;
   if (!D || !D.git) return;
   const $ = id => document.getElementById(id);
-  const panel = $('gitPanel'), btn = $('gitBtn'), badge = $('gitBadge');
+  const panel = $('gitPanel'), btn = $('gitBtn'), badge = $('gitBadge'), explorer = $('explorer'), explBtn = $('explBtn');
   if (!panel || !btn) return;
+  const pref = { get: k => { try { return localStorage.getItem('ccp.' + k); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem('ccp.' + k, v); } catch (_) {} } };
+  let exPref = pref.get('explorer.show') !== '0', exForce = false;   // shown when a folder is open (unless hidden), or when asked for
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const SOURCE = /\.(c|h|cpp|cc|cxx|hpp|hh|hxx|java|py)$/i;
   const BRANCH_ICON = '<svg class="gico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="7" r="2.2"/><path d="M6 7.2v9.6M18 9.2c0 5-12 3.5-12 7.6"/></svg>';
   const KIND = { modified: ['M', 'modified'], added: ['A', 'added'], deleted: ['D', 'deleted'], untracked: ['U', 'new file'] };
   const TABS = [['changes', 'Changes'], ['history', 'History'], ['branches', 'Branches'], ['files', 'Files'], ['settings', 'Settings']];
-  const S = { state: null, st: null, tab: 'changes', sel: null, log: null, logSel: null, br: null, files: null, open: new Set(), fsel: null, filter: '', msg: '', msgKind: '', busy: '', progress: '' };
+  const S = { state: null, st: null, tab: 'changes', sel: null, log: null, logSel: null, br: null, files: null, open: new Set(), fsel: null, filter: '', exFilter: '', msg: '', msgKind: '', busy: '', progress: '' };
   let exam = false;
 
   /* ---------- talking to the app ---------- */
@@ -29,9 +31,11 @@
   function say(m, kind) { S.msg = m || ''; S.msgKind = kind || ''; drawMsg(); }
   function setBusy(label) { S.busy = label; S.progress = ''; drawMsg(); }
   function drawMsg() {
-    const el = $('gitMsg'); if (!el) return;
-    if (S.busy) { el.className = 'gmsg busy'; el.textContent = S.busy + (S.progress ? ' · ' + S.progress : '') + '…'; return; }
-    el.className = 'gmsg ' + S.msgKind; el.textContent = S.msg;
+    for (const el of [$('gitMsg'), $('exMsg')]) {
+      if (!el) continue;
+      if (S.busy) { el.className = 'gmsg busy'; el.textContent = S.busy + (S.progress ? ' · ' + S.progress : '') + '…'; continue; }
+      el.className = 'gmsg ' + S.msgKind; el.textContent = S.msg;
+    }
   }
 
   /* ---------- small dialog helper: ask({ title, text, fields, ok }) -> values or null ---------- */
@@ -78,13 +82,14 @@
     const state = await call('state');
     if (!state) return;
     S.state = state;
-    S.st = state.dir ? await call('status') || null : null;
+    S.st = state.dir && !exam ? await call('status') || null : null;
     if (all) { S.log = null; S.br = null; S.files = null; }
     if (S.st && S.tab === 'history' && !S.log) S.log = await call('log', {});
     if (S.st && S.tab === 'branches' && !S.br) S.br = await call('branches');
-    if (state.dir && S.tab === 'files' && !S.files) S.files = await call('files');
+    if (state.dir && (S.tab === 'files' || exVisible()) && !S.files) S.files = await call('files');
     updateBadge();
     if (!panel.hidden) draw();
+    drawExplorer();
   }
   function updateBadge() {
     const st = S.st;
@@ -206,19 +211,19 @@
         <button type="button" class="btn" data-a="fs-refresh" title="Refresh the list">⟳</button>
         <button type="button" class="btn" data-a="fs-collapse" title="Collapse all folders">Collapse</button>
         <button type="button" class="btn" data-a="fs-reveal" data-p="" title="Show the folder in ${/Mac/.test(navigator.platform) ? 'Finder' : 'the file manager'}">Show folder</button>
-        <input type="search" id="gFilter" placeholder="Find a file" aria-label="Find a file" value="${esc(S.filter || '')}">
+        <input type="search" class="gfilter" id="gFilter" data-f="filter" placeholder="Find a file" aria-label="Find a file" value="${esc(S.filter || '')}">
       </div>
       <ul class="gtree" id="gTree" tabindex="0" aria-label="Files">
         <li class="groot${S.fsel === '' ? ' sel' : ''}" data-a="fs-select" data-p="" data-dir="1" title="${esc(S.state.dir)}"><span class="tw">▾</span>${esc(root)}</li>
-        ${treeRows()}
+        ${treeRows(S.filter)}
       </ul>${F.length >= 4000 ? '<p class="gnote">Only the first 4,000 files are listed.</p>' : ''}
       <p class="gnote">Drag files and folders onto a folder to move them. Right-click for more. F2 renames, Delete moves to the ${/Win/.test(navigator.platform) ? 'Recycle Bin' : 'Trash'}.</p>
       <div id="gPreview"></div>`;
   }
-  function treeRows() {
+  function treeRows(filter) {
     const F = S.files || [];
     const changed = new Map((S.st ? S.st.files : []).map(f => [f.path, f.kind]));
-    const q = (S.filter || '').trim().toLowerCase();
+    const q = (filter || '').trim().toLowerCase();
     const rows = [];
     for (const f of F) {
       const parts = f.path.split('/'), name = parts[parts.length - 1];
@@ -233,7 +238,7 @@
       const P = esc(f.path);
       if (f.dir) rows.push(`<li class="gdir${sel}${f.skipped ? ' skipped' : ''}" style="--d:${depth}" data-a="toggledir" data-p="${P}" data-dir="1" draggable="true" title="${P}${f.skipped ? ' (not listed: build or package folder)' : ''}"><span class="tw">${f.skipped ? '·' : S.open.has(f.path) ? '▾' : '▸'}</span><span class="gnm">${esc(name)}</span>
         <span class="gx"><button type="button" data-a="fs-newfile" data-p="${P}" title="New file here">+</button><button type="button" data-a="fs-rename" data-p="${P}" title="Rename (F2)">✎</button><button type="button" data-a="fs-delete" data-p="${P}" title="Delete">✕</button></span></li>`);
-      else rows.push(`<li class="gfile${SOURCE.test(f.path) ? '' : ' other'}${sel}" style="--d:${depth}" data-a="openfile" data-p="${P}" draggable="true" title="${P}: ${SOURCE.test(f.path) ? 'open in the editor' : 'show the text'}"><span class="tw"></span><span class="gnm">${esc(q ? f.path : name)}</span>${k ? `<span class="gk k-${k}">${KIND[k][0]}</span>` : ''}
+      else rows.push(`<li class="gfile${SOURCE.test(f.path) ? '' : ' other'}${sel}" style="--d:${depth}" data-a="openfile" data-p="${P}" draggable="true" title="${P}: open in the editor"><span class="tw"></span><span class="gnm">${esc(q ? f.path : name)}</span>${k ? `<span class="gk k-${k}">${KIND[k][0]}</span>` : ''}
         <span class="gx"><button type="button" data-a="fs-rename" data-p="${P}" title="Rename (F2)">✎</button><button type="button" data-a="fs-duplicate" data-p="${P}" title="Duplicate">⧉</button><button type="button" data-a="fs-delete" data-p="${P}" title="Delete">✕</button></span></li>`);
     }
     if (!rows.length) rows.push(`<li class="gempty">${q ? 'No file matches.' : 'The folder is empty.'}</li>`);
@@ -260,8 +265,8 @@
       if (parent) S.open.add(parent);
       S.fsel = r.path; S.files = null;
       await refresh();
-      if (!folder && SOURCE.test(r.path)) openFile(r.path);
-      else say((folder ? 'Folder ' : 'File ') + r.path + ' created.', 'ok');
+      if (!folder) { await openFile(r.path); say('Created ' + r.path + '. Saving (Ctrl + S) writes it in the folder.', 'ok'); }
+      else say('Folder ' + r.path + ' created.', 'ok');
       return;
     }
     if (a === 'fs-rename') {
@@ -312,29 +317,31 @@
     const m = document.createElement('div');
     m.className = 'gmenu';
     const P = esc(p), root = p === '';
-    m.innerHTML = (isDir ? '' : `<button type="button" data-a="openfile" data-p="${P}">${SOURCE.test(p) ? 'Open in the editor' : 'Show the text'}</button><hr>`)
+    m.innerHTML = (isDir ? '' : `<button type="button" data-a="openfile" data-p="${P}">Open in the editor</button><hr>`)
       + (isDir ? `<button type="button" data-a="fs-newfile" data-p="${P}">New file here…</button><button type="button" data-a="fs-newfolder" data-p="${P}">New folder here…</button><hr>` : '')
       + (root ? '' : `<button type="button" data-a="fs-rename" data-p="${P}" class="kb">Rename…<kbd>F2</kbd></button><button type="button" data-a="fs-duplicate" data-p="${P}">Duplicate</button><button type="button" data-a="fs-delete" data-p="${P}" class="kb">Delete<kbd>Del</kbd></button><hr>`)
       + `<button type="button" data-a="fs-copy" data-p="${P}">Copy path</button>${root ? '' : `<button type="button" data-a="fs-copyrel" data-p="${P}">Copy relative path</button>`}<button type="button" data-a="fs-reveal" data-p="${P}">Show in folder</button>`;
-    const pr = panel.getBoundingClientRect();
-    panel.appendChild(m);
-    m.style.left = Math.min(x - pr.left, pr.width - m.offsetWidth - 8) + 'px';
-    m.style.top = Math.min(y - pr.top, pr.height - m.offsetHeight - 8) + 'px';
+    m.classList.add('fixed');
+    document.body.appendChild(m);
+    m.style.left = Math.max(4, Math.min(x, innerWidth - m.offsetWidth - 8)) + 'px';
+    m.style.top = Math.max(4, Math.min(y, innerHeight - m.offsetHeight - 8)) + 'px';
+    m.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (!el) return; e.preventDefault(); e.stopPropagation(); m.remove(); act(el.dataset.a, el); });
     setTimeout(() => document.addEventListener('click', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
   }
-  // drag and drop, right-click, the filter and the keys of the file tree
-  panel.addEventListener('dragstart', e => { const li = e.target.closest && e.target.closest('.gtree li[draggable]'); if (!li) return; e.dataTransfer.setData('text/x-gpath', li.dataset.p); e.dataTransfer.effectAllowed = 'move'; });
-  const dropTarget = e => { const li = e.target.closest && e.target.closest('.gtree li'); return li && (li.dataset.dir === '1' && !li.classList.contains('skipped') ? li : li.closest('.gtree') && li.dataset.p != null && !li.dataset.dir ? panel.querySelector(`.gtree li[data-p="${CSS.escape(parentOf(li.dataset.p))}"][data-dir]`) : null); };
-  panel.addEventListener('dragover', e => {
+  // drag and drop, right-click, the filter and the keys of the file tree, in the Git panel and in the Explorer
+  function bindTree(host) {
+  host.addEventListener('dragstart', e => { const li = e.target.closest && e.target.closest('.gtree li[draggable]'); if (!li) return; e.dataTransfer.setData('text/x-gpath', li.dataset.p); e.dataTransfer.effectAllowed = 'move'; });
+  const dropTarget = e => { const li = e.target.closest && e.target.closest('.gtree li'); return li && (li.dataset.dir === '1' && !li.classList.contains('skipped') ? li : li.closest('.gtree') && li.dataset.p != null && !li.dataset.dir ? li.closest('.gtree').querySelector(`.gtree li[data-p="${CSS.escape(parentOf(li.dataset.p))}"][data-dir]`) : null); };
+  host.addEventListener('dragover', e => {
     if (!e.dataTransfer.types.includes('text/x-gpath')) return;
     const t = dropTarget(e);
-    panel.querySelectorAll('.gtree li.drop').forEach(x => x !== t && x.classList.remove('drop'));
+    host.querySelectorAll('.gtree li.drop').forEach(x => x !== t && x.classList.remove('drop'));
     if (t) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; t.classList.add('drop'); }
   });
-  panel.addEventListener('dragleave', e => { if (!panel.contains(e.relatedTarget)) panel.querySelectorAll('.gtree li.drop').forEach(x => x.classList.remove('drop')); });
-  panel.addEventListener('drop', async e => {
+  host.addEventListener('dragleave', e => { if (!host.contains(e.relatedTarget)) host.querySelectorAll('.gtree li.drop').forEach(x => x.classList.remove('drop')); });
+  host.addEventListener('drop', async e => {
     const from = e.dataTransfer.getData('text/x-gpath'), t = dropTarget(e);
-    panel.querySelectorAll('.gtree li.drop').forEach(x => x.classList.remove('drop'));
+    host.querySelectorAll('.gtree li.drop').forEach(x => x.classList.remove('drop'));
     if (from == null || !t) return;
     e.preventDefault();
     const to = t.dataset.p;
@@ -342,21 +349,29 @@
     const r = await call('fs-move', { path: from, to });
     if (r) { if (to) S.open.add(to); moved(from, r); }
   });
-  panel.addEventListener('contextmenu', e => {
+  host.addEventListener('contextmenu', e => {
     const li = e.target.closest('.gtree li[data-p]');
     if (!li) return;
     e.preventDefault();
     S.fsel = li.dataset.p;
-    panel.querySelectorAll('.gtree li.sel').forEach(x => x.classList.remove('sel')); li.classList.add('sel');
+    document.querySelectorAll('.gtree li.sel').forEach(x => x.classList.remove('sel')); li.classList.add('sel');
     ctxMenu(e.clientX, e.clientY, li.dataset.p, li.dataset.dir === '1');
   });
-  panel.addEventListener('input', e => { if (e.target.id === 'gFilter') { S.filter = e.target.value; const t = $('gTree'); if (t) t.innerHTML = t.firstElementChild.outerHTML + treeRows(); } });
-  panel.addEventListener('keydown', e => {
-    if (!e.target.closest || !e.target.closest('#gTree') || S.fsel == null || document.querySelector('dialog[open]')) return;
+  host.addEventListener('input', e => { const k = e.target.dataset && e.target.dataset.f; if (k) { S[k] = e.target.value; const t = host.querySelector('.gtree'); if (t) t.innerHTML = t.firstElementChild.outerHTML + treeRows(S[k]); } });
+  host.addEventListener('keydown', e => {
+    if (!e.target.closest || !e.target.closest('.gtree') || S.fsel == null || document.querySelector('dialog[open]')) return;
     if (e.key === 'F2' && S.fsel !== '') { e.preventDefault(); fsAction('fs-rename', S.fsel); }
     else if ((e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey)) && S.fsel !== '') { e.preventDefault(); fsAction('fs-delete', S.fsel); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (isDirPath(S.fsel)) act('toggledir', { dataset: { p: S.fsel } }); else openFile(S.fsel); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (isDirPath(S.fsel)) act('toggledir', { dataset: { p: S.fsel }, closest: s => e.target.closest(s) }); else openFile(S.fsel); }
   });
+  host.addEventListener('click', e => {
+    const el = e.target.closest('[data-a]');
+    if (!el || !host.contains(el)) return;
+    e.preventDefault(); e.stopPropagation();
+    const m = document.querySelector('.gmenu'); if (m && el.closest('.gmenu')) m.remove();
+    act(el.dataset.a, el);
+  });
+  }
   function settingsView() {
     const s = S.state, g = s.settings, u = s.user;
     return `<div class="gsec"><h4>GitHub account</h4>${u
@@ -370,7 +385,8 @@
       <div class="gsec"><h4>Automatic pull and push</h4>
         <label class="chk"><input type="checkbox" id="gsPull"${g.autoPull ? ' checked' : ''}> Pull new commits from GitHub when the app starts and every <input type="number" id="gsEvery" min="1" max="120" value="${g.pullEvery}" class="gnum"> minutes (only when you have no uncommitted changes)</label>
         <label class="chk"><input type="checkbox" id="gsPush"${g.autoPush ? ' checked' : ''}> Push after every commit</label>
-        <label class="chk"><input type="checkbox" id="gsSave"${g.commitOnSave ? ' checked' : ''}> Commit (and push) a file every time it is saved</label>
+        <label class="chk"><input type="checkbox" id="gsSave"${g.commitOnSave ? ' checked' : ''}> Commit (and push) a file every time it is saved (not on auto-save)</label>
+        <label class="chk"><input type="checkbox" id="gsReopen"${g.reopenLast ? ' checked' : ''}> Open the last folder again when the app starts</label>
         <div class="row"><span class="grow"></span><button class="btn primary" type="button" data-a="save-settings">Save settings</button></div></div>
       ${s.dir ? `<div class="gsec"><h4>This repository</h4><p class="gd">${esc(s.dir)}</p><div class="row"><button class="btn" type="button" data-a="reveal">Show in folder</button>${S.st && S.st.remote ? '<button class="btn" type="button" data-a="open-github">Open on GitHub ↗</button>' : '<button class="btn" type="button" data-a="publish">Publish to GitHub…</button>'}<button class="btn" type="button" data-a="close-repo">Close repository</button></div></div>` : ''}`;
   }
@@ -449,11 +465,11 @@
       case 'close': closePanel(); return;
       case 'signin': return signIn();
       case 'signout': if (await ask({ title: 'Sign out of GitHub?', text: 'You can still commit, but not pull or push until you sign in again.', ok: 'Sign out' })) { await call('logout'); say('Signed out.'); refresh(); } return;
-      case 'open': { const r = await call('open-folder', null, 'Opening'); if (r) { S.tab = r.isRepo ? 'changes' : 'files'; S.fsel = null; S.open.clear(); say(r.isRepo ? '' : 'This folder is not a Git repository yet; its files are in the Files tab.'); refresh(true); } return; }
-      case 'recent': { const r = await call('open-dir', { dir: ds.d }); if (r) { S.tab = 'changes'; refresh(true); } return; }
+      case 'open': { const r = await call('open-folder', null, 'Opening'); if (r) { S.tab = r.isRepo ? 'changes' : 'files'; S.fsel = null; S.open.clear(); setExplorer(true, true); say(''); refresh(true); } return; }
+      case 'recent': { const r = await call('open-dir', { dir: ds.d }); if (r) { S.tab = r.isRepo ? 'changes' : 'files'; S.fsel = null; S.open.clear(); setExplorer(true, true); refresh(true); } return; }
       case 'clone': return cloneDlg();
       case 'init': if (await call('init', null, 'Creating the repository')) { say('The folder is now a Git repository. Commit your files to save the first version.', 'ok'); refresh(true); } return;
-      case 'close-repo': await call('close'); refresh(true); return;
+      case 'close-repo': await call('close'); S.fsel = null; S.open.clear(); exForce = false; refresh(true); return;
       case 'repo-menu': return repoMenu(el);
       case 'publish': return publishDlg();
       case 'tab-changes': case 'tab-history': case 'tab-branches': case 'tab-files': case 'tab-settings':
@@ -488,12 +504,15 @@
       case 'fetch': if (await call('fetch', null, 'Fetching')) say('Up to date with ' + (st.remote || 'the remote') + '.', 'ok'); S.log = null; S.br = null; return refresh();
       case 'sync': if (st.behind) { if (!(await doPull())) return; } if (S.st.ahead || !S.st.tracking) await doPush(); return;
       case 'merge-abort': if (await ask({ title: 'Abort the merge?', text: 'Your files go back to how they were before the merge.', ok: 'Abort merge', danger: true })) { await call('merge-abort'); await reloadOpen(st.files.map(f => f.path)); refresh(true); } return;
-      case 'openfile': if (el && el.closest && el.closest('.gtree')) { S.fsel = ds.p; markSel(); } return openFile(ds.p);
-      case 'fs-select': S.fsel = ds.p; markSel(); return;
+      case 'openfile': if (el && el.closest && el.closest('.gtree')) { S.fsel = ds.p; markSel(el); } return openFile(ds.p);
+      case 'fs-select': S.fsel = ds.p; markSel(el); return;
       case 'fs-newfile': case 'fs-newfolder': case 'fs-rename': case 'fs-duplicate': case 'fs-delete': case 'fs-reveal': case 'fs-copy': case 'fs-copyrel':
         return fsAction(a, ds.p);
       case 'fs-refresh': S.files = null; return refresh();
-      case 'fs-collapse': S.open.clear(); return draw();
+      case 'fs-collapse': S.open.clear(); if (!panel.hidden) draw(); return drawExplorer();
+      case 'ex-hide': return setExplorer(false);
+      case 'ex-menu': return explorerMenu(el);
+      case 'git-panel': return openPanel();
       case 'logsel': {
         if (S.logSel && S.logSel.oid === ds.o) { S.logSel = null; return draw(); }
         S.logSel = { oid: ds.o, files: null, path: null }; draw();
@@ -539,9 +558,18 @@
         return;
       case 'addremote': { const v = await ask({ title: 'Add a remote', fields: [{ label: 'Name', value: st.remote ? 'upstream' : 'origin' }, { label: 'Address', placeholder: 'https://github.com/user/project.git' }], ok: 'Add' }); if (v && v[0] && v[1] && await call('remote-add', { name: v[0], url: v[1] })) { S.br = null; refresh(); } return; }
       case 'delremote-cfg': if (await ask({ title: 'Remove the remote ' + ds.r + '?', text: 'Only the link is removed; nothing on GitHub changes.', ok: 'Remove', danger: true }) && await call('remote-remove', { name: ds.r })) { S.br = null; refresh(); } return;
-      case 'toggledir': S.fsel = ds.p; if (el && el.classList && el.classList.contains('skipped')) { markSel(); return; } if (S.open.has(ds.p)) S.open.delete(ds.p); else S.open.add(ds.p); draw(); const t = $('gTree'); if (t) t.focus(); return;
+      case 'toggledir': {
+        S.fsel = ds.p;
+        if (el && el.classList && el.classList.contains('skipped')) { markSel(el); return; }
+        if (S.open.has(ds.p)) S.open.delete(ds.p); else S.open.add(ds.p);
+        const inEx = !!(el && el.closest && el.closest('.explorer'));
+        if (!panel.hidden) draw();
+        drawExplorer();
+        const t = inEx ? $('exTree') : $('gTree'); if (t) t.focus();
+        return;
+      }
       case 'save-settings': {
-        const r = await call('settings', { name: $('gsName').value, email: $('gsEmail').value, autoPull: $('gsPull').checked, pullEvery: +$('gsEvery').value, autoPush: $('gsPush').checked, commitOnSave: $('gsSave').checked });
+        const r = await call('settings', { name: $('gsName').value, email: $('gsEmail').value, autoPull: $('gsPull').checked, pullEvery: +$('gsEvery').value, autoPush: $('gsPush').checked, commitOnSave: $('gsSave').checked, reopenLast: $('gsReopen').checked });
         if (r) { S.state.settings = r; say('Settings saved.', 'ok'); }
         return;
       }
@@ -578,12 +606,12 @@
     const res = P.reload(cur, r.data.text);
     if (res === 'dirty') say(`${rel} changed on disk, but the editor has unsaved changes, so it was not reloaded.`, 'err');
   }
-  function markSel() { panel.querySelectorAll('.gtree li').forEach(li => li.classList.toggle('sel', li.dataset.p === S.fsel)); const t = $('gTree'); if (t && document.activeElement !== $('gFilter')) t.focus(); }
+  function markSel(el) { document.querySelectorAll('.gtree li').forEach(li => li.classList.toggle('sel', li.dataset.p === S.fsel)); const t = el && el.closest && el.closest('.gtree'); if (t) t.focus(); }
   async function openFile(rel) {
     const r = await call('read', { path: rel });
     if (!r) return;
     if (r.text == null) { say('This is a binary file, so it cannot be shown.', 'err'); return; }
-    if (SOURCE.test(rel) && window.PGDoc) { if (await window.PGDoc.open(r.path, r.text)) say('Opened ' + rel + '.', ''); return; }
+    if (window.PGDoc) { if (await window.PGDoc.open(r.path, r.text)) say('Opened ' + rel + '.', ''); return; }
     const pv = $('gPreview') || $('gDiff');
     if (pv) pv.innerHTML = `<div class="gdiff"><div class="gdh">${esc(rel)}</div><pre class="gpre">${esc(r.text.slice(0, 200000))}</pre></div>`;
   }
@@ -681,14 +709,88 @@
   }
 
   /* ---------- events from the panel, the menu and the app ---------- */
-  panel.addEventListener('click', e => {
-    const el = e.target.closest('[data-a]');
-    if (!el || !panel.contains(el)) return;
-    e.preventDefault(); e.stopPropagation();
-    const m = document.querySelector('.gmenu'); if (m && el.closest('.gmenu')) m.remove();
-    act(el.dataset.a, el);
-  });
+  /* ---------- the Explorer: the open folder beside the code, for working in it directly ---------- */
+  const ICON = d => `<svg class="gico" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  const IC = {
+    file: ICON('<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/>'),
+    folder: ICON('<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.2h8.5A1.5 1.5 0 0 1 21 8.7V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/><path d="M12 10.5v6M9 13.5h6"/>'),
+    refresh: ICON('<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>'),
+    collapse: ICON('<path d="M7 14l5-5 5 5M7 19l5-5 5 5" opacity=".5"/>'),
+    more: ICON('<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'),
+    close: ICON('<path d="M6 6l12 12M18 6L6 18"/>')
+  };
+  const exVisible = () => !!explorer && (S.state && S.state.dir ? exPref : exForce);
+  function setExplorer(on) {
+    if (!explorer) return;
+    if (S.state && S.state.dir) { exPref = !!on; pref.set('explorer.show', on ? '1' : '0'); }
+    exForce = !!on;
+    if (on && S.state && S.state.dir && !S.files) { refresh(); return; }
+    drawExplorer();
+  }
+  function drawExplorer() {
+    if (!explorer) return;
+    const show = exVisible();
+    if (explBtn) { explBtn.hidden = false; explBtn.setAttribute('aria-pressed', show); }
+    if (explorer.hidden === show) { explorer.hidden = !show; if (window.PG && window.PG.cm) setTimeout(() => window.PG.cm.refresh(), 0); }
+    if (!show) return;
+    const s = S.state, old = $('exTree'), scroll = old ? old.scrollTop : 0;
+    if (!s || !s.dir) {
+      const recent = (s && s.settings.recent) || [];
+      explorer.innerHTML = `<div class="exhead"><b>Explorer</b><span class="grow"></span><button type="button" class="exib" data-a="ex-hide" title="Hide the Explorer">${IC.close}</button></div>
+        <div class="exempty"><p>No folder is open.</p><button class="btn primary" type="button" data-a="open">Open a folder…</button>
+        ${recent.length ? `<h4>Recent</h4>${recent.map(r => `<button type="button" class="exrecent" data-a="recent" data-d="${esc(r)}" title="${esc(r)}">${IC.folder.replace('<path d="M12 10.5v6M9 13.5h6"/>', '')}<span>${esc(r.split(/[\\/]/).pop())}</span></button>`).join('')}` : ''}
+        <p class="gnote">Work directly in a folder on your computer: create files, edit them here and save them in place (Ctrl + S).</p></div>
+        <div class="gmsg" id="exMsg"></div>`;
+      drawMsg();
+      return;
+    }
+    const name = s.dir.split(/[\\/]/).pop();
+    const auto = window.PGDoc && window.PGDoc.autoSave ? window.PGDoc.autoSave() : false;
+    const git = S.st && !S.st.notRepo && !exam ? `<button type="button" class="exgit" data-a="git-panel" title="Open the Git panel">${BRANCH_ICON} ${esc(S.st.branch || 'Git')}${S.st.files.length ? ` <i>${S.st.files.length}</i>` : ''}</button>` : '';
+    explorer.innerHTML = `<div class="exhead"><b title="${esc(s.dir)}">${esc(name)}</b><span class="grow"></span>
+        <button type="button" class="exib" data-a="fs-newfile" title="New file (Ctrl + Alt + N)">${IC.file}</button>
+        <button type="button" class="exib" data-a="fs-newfolder" title="New folder">${IC.folder}</button>
+        <button type="button" class="exib" data-a="fs-refresh" title="Refresh">${IC.refresh}</button>
+        <button type="button" class="exib" data-a="fs-collapse" title="Collapse all folders">${IC.collapse}</button>
+        <button type="button" class="exib" data-a="ex-menu" title="Folder: open another, recent folders, show in folder, close">${IC.more}</button>
+        <button type="button" class="exib" data-a="ex-hide" title="Hide the Explorer (Ctrl + Shift + E)">${IC.close}</button></div>
+      <input type="search" class="gfilter exfilter" data-f="exFilter" placeholder="Find a file" aria-label="Find a file" value="${esc(S.exFilter || '')}">
+      <ul class="gtree" id="exTree" tabindex="0" aria-label="Files of ${esc(name)}">
+        <li class="groot${S.fsel === '' ? ' sel' : ''}" data-a="fs-select" data-p="" data-dir="1" title="${esc(s.dir)}"><span class="tw">▾</span>${esc(name)}</li>
+        ${S.files ? treeRows(S.exFilter) : '<li class="gempty">Loading…</li>'}
+      </ul>
+      <div class="exfoot"><label class="chk" title="Save the open file a moment after you stop typing"><input type="checkbox" id="exAuto"${auto ? ' checked' : ''}> Auto-save</label><span class="grow"></span>${git}</div>
+      <div class="gmsg" id="exMsg"></div>`;
+    const t = $('exTree'); if (t) t.scrollTop = scroll;
+    drawMsg();
+  }
+  function explorerMenu(anchor) {
+    const old = document.querySelector('.gmenu'); if (old) { old.remove(); return; }
+    const m = document.createElement('div');
+    m.className = 'gmenu fixed';
+    const recent = (S.state.settings.recent || []).filter(r => r !== S.state.dir);
+    m.innerHTML = `<button type="button" data-a="open">Open another folder…</button><button type="button" data-a="fs-reveal" data-p="">Show in ${/Mac/.test(navigator.platform) ? 'Finder' : 'Explorer'}</button>${exam ? '' : '<button type="button" data-a="git-panel">Git panel</button>'}<button type="button" data-a="close-repo">Close the folder</button>${recent.length ? '<hr>' + recent.map(r => `<button type="button" data-a="recent" data-d="${esc(r)}">${esc(r.split(/[\\/]/).pop())}<small>${esc(r)}</small></button>`).join('') : ''}`;
+    document.body.appendChild(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
+    m.style.top = (r.bottom + 4) + 'px';
+    m.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (!el) return; e.preventDefault(); e.stopPropagation(); m.remove(); act(el.dataset.a, el); });
+    setTimeout(() => document.addEventListener('click', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
+  }
+  if (explBtn) explBtn.onclick = () => setExplorer(!exVisible());
+
+  bindTree(panel);
+  if (explorer) bindTree(explorer);
+  if (explorer) explorer.addEventListener('change', e => { if (e.target.id === 'exAuto' && window.PGDoc) { window.PGDoc.autoSave(e.target.checked); say(e.target.checked ? 'Auto-save is on: files are saved a moment after you stop typing.' : 'Auto-save is off.', 'ok'); } });
   D.onMenu(a => {
+    if (a.startsWith('folder:')) {
+      const w = a.slice(7);
+      if (w === 'open') return act('open');
+      if (w === 'close') return act('close-repo');
+      if (w === 'explorer') return setExplorer(!exVisible());
+      if (w === 'newfile') { setExplorer(true); return (S.files ? Promise.resolve() : refresh()).then(() => fsAction('fs-newfile', null)); }
+      return;
+    }
     if (!a.startsWith('git:')) return;
     const what = a.slice(4);
     if (what === 'panel') return panel.hidden ? openPanel() : closePanel();
@@ -706,11 +808,25 @@
   });
   if (window.PGDoc) {
     // a file opened from a repository folder: the panel follows that repository
-    window.PGDoc.onOpened(async p => { const r = await D.git('detect', { file: p }); if (r.ok && r.data) refresh(true); });
-    window.PGDoc.onSaved(async p => {
+    // a file opened in the editor is shown (folders opened, row selected) in the Explorer
+    const reveal = p => {
+      const d = S.state && S.state.dir;
+      if (!d || !(p.length > d.length && p.startsWith(d) && /[\\/]/.test(p[d.length]))) return;
+      const rel = p.slice(d.length + 1).split(/[\\/]/).join('/'), parts = rel.split('/');
+      for (let i = 1; i < parts.length; i++) S.open.add(parts.slice(0, i).join('/'));
+      S.fsel = rel;
+    };
+    window.PGDoc.onOpened(async p => {
+      const r = await D.git('detect', { file: p });
+      if (r.ok && r.data && (!S.state || S.state.dir !== r.data.dir)) await refresh(true);
+      reveal(p);
+      if (S.files) drawExplorer(); else refresh();
+    });
+    window.PGDoc.onSaved(async (p, how) => {
       const s = S.state || await call('state');
       if (!s || !s.dir) return;
-      if (s.settings.commitOnSave) {
+      if (!(how && how.auto)) S.files = null;   // a file saved into the folder for the first time appears in the list
+      if (s.settings.commitOnSave && !(how && how.auto) && !exam) {
         const r = await D.git('quick-commit', { file: p });
         if (r.ok && r.data && r.data.oid) say(`Committed ${p.split(/[\\/]/).pop()}${r.data.pushed ? ' and pushed it' : ''}.${r.data.error ? ' Push failed: ' + r.data.error : ''}`, r.data.error ? 'err' : 'ok');
         else if (!r.ok) say(r.error, 'err');
@@ -718,7 +834,25 @@
       refresh();
     });
   }
-  D.onExam(on => { exam = on; if (on) closePanel(); });
-  D.examState().then(on => { exam = on; });
-  refresh();
+  D.onExam(on => { exam = on; if (on) closePanel(); refresh(); });
+  // start: in exam mode only the Explorer works; the last folder opens again if the setting is on
+  D.examState().then(async on => {
+    exam = on;
+    await refresh();
+    const s = S.state;
+    if (s && !s.dir && s.settings.reopenLast && s.settings.recent && s.settings.recent[0]) {
+      const r = await D.git('open-dir', { dir: s.settings.recent[0] });
+      if (r.ok) {
+        S.tab = r.data.isRepo ? 'changes' : 'files';
+        await refresh(true);
+        // and the file that was open in it, if it is still there
+        const last = pref.get('lastfile'), d = r.data.dir;
+        if (last && last.length > d.length && last.startsWith(d) && /[\\/]/.test(last[d.length])) {
+          const rel = last.slice(d.length + 1).split(/[\\/]/).join('/');
+          const f = await D.git('read', { path: rel });
+          if (f.ok && f.data.text != null && window.PGDoc) await window.PGDoc.open(f.data.path, f.data.text);
+        }
+      }
+    }
+  });
 })();

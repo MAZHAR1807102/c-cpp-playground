@@ -160,3 +160,30 @@ body.gitopen header .hright label.f{display:none}
 .gmenu button small{font-size:.72rem}
 .gmenu button.kb{flex-direction:row; justify-content:space-between; align-items:center}
 .gmenu kbd{margin-left:16px}
+
+/* Explorer (left of the code): the open folder */
+#explBtn .gico{width:14px; height:14px}
+.explorer{font-size:.86rem}
+.exhead{display:flex; align-items:center; gap:2px; padding:6px 6px 6px 10px; border-bottom:1px solid var(--line)}
+.exhead b{font:700 .8rem "JetBrains Mono",monospace; letter-spacing:.04em; text-transform:uppercase; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}
+.exhead .grow{flex:1}
+.exib{border:0; background:none; color:var(--muted); padding:4px; border-radius:5px; cursor:pointer; display:inline-grid; place-items:center}
+.exib:hover{background:color-mix(in oklab,var(--ink) 9%,transparent); color:var(--ink)}
+.exib .gico{width:15px; height:15px; vertical-align:0}
+.exfilter{margin:6px 8px; width:calc(100% - 16px); box-sizing:border-box; font:12px "JetBrains Mono",monospace; padding:4px 7px}
+.explorer .gtree{flex:1; overflow:auto; padding:0 4px 6px; font-size:12.5px}
+.explorer .gtree li{padding:3px 4px 3px calc(4px + var(--d,0) * 12px)}
+.explorer .gtree li.groot{padding-left:4px}
+.exfoot{display:flex; align-items:center; gap:6px; padding:6px 8px; border-top:1px solid var(--line); font-size:.8rem; color:var(--muted)}
+.exgit{display:inline-flex; align-items:center; gap:4px; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:6px; padding:2px 7px; font:600 .75rem "JetBrains Mono",monospace; cursor:pointer; max-width:60%; overflow:hidden; white-space:nowrap}
+.exgit:hover{border-color:var(--accent)}
+.exgit i{font-style:normal; background:color-mix(in oklab,var(--accent) 22%,var(--surface)); border-radius:7px; padding:0 4px}
+.exgit .gico{width:13px; height:13px}
+.explorer .gmsg{font-size:.76rem; padding:5px 8px}
+.exempty{padding:14px 12px; display:flex; flex-direction:column; gap:8px; align-items:flex-start}
+.exempty p{margin:0; color:var(--muted)}
+.exempty h4{margin:8px 0 0; font:700 .72rem system-ui,sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted)}
+.exrecent{display:flex; align-items:center; gap:6px; width:100%; border:0; background:none; color:var(--ink); padding:4px 6px; border-radius:6px; cursor:pointer; font:12.5px "JetBrains Mono",monospace; text-align:left}
+.exrecent:hover{background:color-mix(in oklab,var(--ink) 7%,transparent)}
+.exrecent span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.gmenu.fixed{position:fixed; z-index:60}

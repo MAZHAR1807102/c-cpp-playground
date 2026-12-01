@@ -126,7 +126,11 @@ function buildMenu() {
     ...(mac ? [{ label: app.name, submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }] : []),
     { label: 'File', submenu: [
       { label: 'New', accelerator: 'CmdOrCtrl+N', click: send('new') },
+      { label: 'New File in Folder…', accelerator: 'CmdOrCtrl+Alt+N', enabled: !!repoName, click: send('folder:newfile') },
       { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: send('open') },
+      { label: 'Open Folder…', accelerator: 'CmdOrCtrl+Shift+O', click: send('folder:open') },
+      { label: 'Close Folder', enabled: !!repoName, click: send('folder:close') },
+      { label: 'Explorer', accelerator: 'CmdOrCtrl+Shift+E', click: send('folder:explorer') },
       { type: 'separator' },
       { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
       { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: send('saveAs') },
@@ -178,6 +182,8 @@ function buildMenu() {
 
 /* ---------- messages from the page ---------- */
 const FILTERS = [{ name: 'Source files', extensions: ['c', 'cpp', 'cc', 'cxx', 'h', 'hpp', 'java', 'py'] }, { name: 'All files', extensions: ['*'] }];
+// Open and Save dialogs start in the folder that is open in the Explorer, if there is one
+const workDir = () => (gitApi && gitApi.dir) || app.getPath('documents');
 const NB_FILTERS = [{ name: 'Jupyter notebooks', extensions: ['ipynb'] }, { name: 'All files', extensions: ['*'] }];
 // switch between the code editor and the notebook (asks first if there are unsaved changes)
 function go(page) {
@@ -196,7 +202,7 @@ ipcMain.handle('discard-ok', () => askDiscard());
 ipcMain.handle('open-file', async (_, o) => {
   if (!askDiscard()) return null;
   const nb = !!(o && o.kind === 'notebook');
-  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: nb ? NB_FILTERS : FILTERS });
+  const r = await dialog.showOpenDialog(win, { defaultPath: workDir(), properties: ['openFile'], filters: nb ? NB_FILTERS : FILTERS });
   if (r.canceled || !r.filePaths.length) return null;
   const p = r.filePaths[0];
   if (fs.statSync(p).size > (nb ? 100 : 2) * 1024 * 1024) { dialog.showErrorBox('File too large', nb ? 'This notebook is larger than 100 MB.' : 'This file is larger than 2 MB, so it is probably not a source file.'); return null; }
@@ -204,7 +210,7 @@ ipcMain.handle('open-file', async (_, o) => {
 });
 ipcMain.handle('save-file', async (_, { path: p, content, suggested, kind }) => {
   if (!p) {
-    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), suggested || 'main.cpp'), filters: kind === 'notebook' ? NB_FILTERS : FILTERS });
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(workDir(), suggested || 'main.cpp'), filters: kind === 'notebook' ? NB_FILTERS : FILTERS });
     if (r.canceled || !r.filePath) return null;
     p = r.filePath;
   }
@@ -232,7 +238,7 @@ function examChanged(on) { buildMenu(); setTitle(); if (win) win.webContents.sen
 
 /* ---------- git and GitHub (git.js): the page asks through 'git' messages; network traffic stays in this process ---------- */
 let repoName = null;
-require('./git.js')({ ipcMain, app, dialog, shell, safeStorage, getWin: () => win, readConfig, writeConfig, examOn,
+const gitApi = require('./git.js')({ ipcMain, app, dialog, shell, safeStorage, getWin: () => win, readConfig, writeConfig, examOn,
   onRepoChange: d => { repoName = d ? path.basename(d) : null; buildMenu(); } });
 
 /* ---------- start ---------- */

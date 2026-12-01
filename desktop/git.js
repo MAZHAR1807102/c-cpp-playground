@@ -22,7 +22,7 @@ module.exports = function setupGit({ ipcMain, app, dialog, shell, safeStorage, g
   let dir = null, cache = {}, user = null, token = null, deviceAbort = null, timer = null, busy = false;
 
   /* ---------- settings ---------- */
-  const DEFAULTS = { autoPull: true, pullEvery: 5, autoPush: true, commitOnSave: false, name: '', email: '', recent: [] };
+  const DEFAULTS = { autoPull: true, pullEvery: 5, autoPush: true, commitOnSave: false, reopenLast: true, name: '', email: '', recent: [] };
   const settings = () => ({ ...DEFAULTS, ...(readConfig().git || {}) });
   function saveSettings(patch) { const c = readConfig(); c.git = { ...settings(), ...patch }; writeConfig(c); return c.git; }
 
@@ -342,7 +342,7 @@ module.exports = function setupGit({ ipcMain, app, dialog, shell, safeStorage, g
     logout: async () => { storeToken(''); user = null; schedule(); return true; },
     settings: async patch => {
       const ok = {};
-      for (const k of ['autoPull', 'autoPush', 'commitOnSave']) if (k in patch) ok[k] = !!patch[k];
+      for (const k of ['autoPull', 'autoPush', 'commitOnSave', 'reopenLast']) if (k in patch) ok[k] = !!patch[k];
       if ('pullEvery' in patch) ok.pullEvery = Math.min(120, Math.max(1, +patch.pullEvery || 5));
       for (const k of ['name', 'email']) if (k in patch) ok[k] = String(patch[k] || '').slice(0, 200);
       const s = saveSettings(ok); schedule(); return s;
@@ -607,11 +607,13 @@ module.exports = function setupGit({ ipcMain, app, dialog, shell, safeStorage, g
     reveal: async () => { shell.openPath(need()); return true; },
     identity: async () => { let u = null; try { u = await author(); } catch (_) {} return u; }
   };
+  const EXAM_OK = new Set(['state', 'open-folder', 'open-dir', 'close', 'detect', 'files', 'read', 'fs-create', 'fs-rename', 'fs-move', 'fs-duplicate', 'fs-delete', 'fs-reveal']);
   const NETWORK = new Set(['login-token', 'login-device-start', 'login-device-wait', 'repos', 'clone', 'create-github', 'fetch', 'pull', 'push', 'tag-push', 'remote-branch-delete', 'token-page', 'open-github']);
 
   ipcMain.handle('git', async (_, op, args) => {
     if (!Object.prototype.hasOwnProperty.call(OPS, op)) return { ok: false, error: 'Unknown git action.' };
-    if (examOn() && op !== 'state') return { ok: false, error: 'Git is switched off in exam mode.' };
+    // exam mode: working in a local folder is still allowed; git and everything that uses the network is not
+    if (examOn() && !EXAM_OK.has(op)) return { ok: false, error: 'Git is switched off in exam mode.' };
     const net = NETWORK.has(op);
     if (net) busy = true;
     try { return { ok: true, data: await OPS[op](args && typeof args === 'object' ? args : {}) }; }
