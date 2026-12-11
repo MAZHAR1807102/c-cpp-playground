@@ -115,3 +115,5 @@ body.split-x, body.split-x *{cursor:col-resize!important} body.split-y, body.spl
 .pgf-list li{padding:5px 0 5px 26px; position:relative}
 .pgf-list li::before{content:"✓"; position:absolute; left:4px; color:var(--accent); font-weight:700}
 .pgf-dlg:has(.pgf-list){width:min(540px,100%)}
+.pgf-update{left:18px; right:auto; bottom:18px}
+.pgf-update .btn.primary{background:var(--accent); color:var(--accent-ink); border-color:var(--accent)}

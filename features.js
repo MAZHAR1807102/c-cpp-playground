@@ -188,8 +188,31 @@
     }, 1500);
   }
 
+  /* ---------- the app: a newer version (desktop/updates.js) ---------- */
+  function updateBar(st) {
+    const old = document.querySelector('.pgf-update');
+    if (old) old.remove();
+    if (!st || !st.version) return;
+    try { if (sessionStorage.getItem('pg.updLater') === st.version + (st.ready ? 'r' : '')) return; } catch (_) {}
+    const n = document.createElement('div');
+    n.className = 'pgf-toast pgf-update';
+    n.setAttribute('role', 'status');
+    n.innerHTML = st.ready
+      ? `<span><b>Playground ${esc(st.version)}</b> is ready. It installs when you close the app.</span><button class="btn primary" type="button" data-u="go">Restart now</button><button class="btn" type="button" data-u="later">Later</button>`
+      : `<span><b>Playground ${esc(st.version)}</b> is available.</span><button class="btn primary" type="button" data-u="go">Download</button><button class="btn" type="button" data-u="later">Later</button>`;
+    n.addEventListener('click', async e => {
+      const b = e.target.closest('[data-u]');
+      if (!b) return;
+      if (b.dataset.u === 'later') { try { sessionStorage.setItem('pg.updLater', st.version + (st.ready ? 'r' : '')); } catch (_) {} n.remove(); return; }
+      const r = await D.installUpdate();
+      if (r && !r.ok) { n.querySelector('span').textContent = r.error; }
+    });
+    document.body.appendChild(n);
+  }
+
   function start() {
     fillLockedPage(); reminder(); headerButton(); offerApp();
+    if (D && D.updateState) { try { updateBar(D.updateState()); } catch (_) {} D.onUpdate(updateBar); }
     for (const a of document.querySelectorAll('a[data-report]')) a.href = reportLink();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
