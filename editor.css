@@ -1,0 +1,190 @@
+/* The code editor page (index.html). */
+:root{
+  --bg:#eef2f5; --surface:#fff; --ink:#16202a; --muted:#5a6876; --line:#d3dbe3; --accent:#0a6f8c; --accent-ink:#fff;
+  --ok:#15803d; --warn:#b45309; --err:#be123c; --code-bg:#fbfcfd; --gutter:#f1f4f7;
+  --t-kw:#7c3aed; --t-type:#0a6f8c; --t-str:#a34b09; --t-num:#15803d; --t-com:#5f6b7a; --t-meta:#be123c;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0e1318; --surface:#17202a; --ink:#e4ebf2; --muted:#93a2b1; --line:#2b3845; --accent:#4cb8d8; --accent-ink:#06222b;
+  --ok:#4ade80; --warn:#fbbf24; --err:#fb7185; --code-bg:#121a22; --gutter:#17202a;
+  --t-kw:#c4b5fd; --t-type:#67d4ee; --t-str:#fcd34d; --t-num:#86efac; --t-com:#8593a1; --t-meta:#fda4af;
+  color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0e1318; --surface:#17202a; --ink:#e4ebf2; --muted:#93a2b1; --line:#2b3845; --accent:#4cb8d8; --accent-ink:#06222b;
+  --ok:#4ade80; --warn:#fbbf24; --err:#fb7185; --code-bg:#121a22; --gutter:#17202a;
+  --t-kw:#c4b5fd; --t-type:#67d4ee; --t-str:#fcd34d; --t-num:#86efac; --t-com:#8593a1; --t-meta:#fda4af;
+  color-scheme:dark }
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg); color:var(--ink); font:14px/1.5 "Inter",system-ui,sans-serif; padding:0 16px; -webkit-font-smoothing:antialiased; font-feature-settings:"cv11","ss01"}
+b,strong{font-weight:600}
+/* the editor page fills exactly one screen; on narrow screens the panes stack and the page scrolls */
+.wrap{height:100vh; height:100dvh; padding:10px 0 12px; display:flex; flex-direction:column; gap:10px}
+header{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 20px}
+.hright{display:flex; align-items:center; gap:8px}
+h1{font:650 1.3rem/1.1 "Inter",system-ui,sans-serif; margin:0; letter-spacing:-.015em}
+.byline{margin:2px 0 0; font-size:.85rem; color:var(--muted)}
+.bar{display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:7px 10px}
+.seg{display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden}
+.seg button{font:500 .9rem "Inter",system-ui,sans-serif; border:0; background:var(--surface); color:var(--ink); padding:7px 14px; cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent); color:var(--accent-ink)}
+label.f{display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted)}
+select{font:14px "Inter",system-ui,sans-serif; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px}
+.btn{font:500 13px/16px "Inter",system-ui,sans-serif; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:7px; padding:5px 11px; cursor:pointer}
+.btn.primary{background:var(--accent); border-color:var(--accent); color:var(--accent-ink)}
+.btn:hover{border-color:var(--accent)}
+.btn:disabled{opacity:.45; cursor:default}
+.spacer{flex:1}
+:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
+.main{display:grid; grid-template-columns:minmax(0,var(--c1,1.25fr)) minmax(0,var(--c2,1fr)); gap:12px; flex:1; min-height:0}
+
+.pane{background:var(--surface); border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden}
+.phead{display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid var(--line); font:600 .72rem "Inter",system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+.phead .r{margin-left:auto; text-transform:none; letter-spacing:0; font-weight:500}
+.editor{flex:1; min-height:0; min-width:0; position:relative}
+/* the program's files: a drawer on the left of the editor */
+.edbody{flex:1; min-height:0; display:flex}
+.fdrawer{width:var(--fdw,200px); flex:none; border-right:1px solid var(--line); background:var(--gutter); overflow:auto; display:flex; flex-direction:column; gap:6px; padding:8px}
+.fdrawer[hidden]{display:none}
+.explorer{width:var(--exw,240px); flex:none; border-right:1px solid var(--line); background:var(--gutter); overflow:hidden; display:flex; flex-direction:column}
+.explorer[hidden]{display:none}
+.fdrawer ul{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:1px}
+.fdrawer li{display:flex; align-items:center; gap:4px; padding:4px 6px; border-radius:6px; cursor:pointer; font:12.5px "JetBrains Mono",monospace; color:var(--ink); text-transform:none; letter-spacing:0}
+.fdrawer li:hover{background:color-mix(in oklab,var(--ink) 7%,transparent)}
+.fdrawer li[aria-current="true"]{background:color-mix(in oklab,var(--accent) 20%,transparent); font-weight:600}
+.fdrawer li .tag{font-size:10px; color:var(--accent); margin-left:2px}
+.fdrawer li .x{margin-left:auto; display:none} .fdrawer li:hover .x,.fdrawer li[aria-current="true"] .x{display:flex}
+.fdrawer li .x button{border:0; background:none; color:var(--muted); cursor:pointer; padding:0 3px; font-size:12px} .fdrawer li .x button:hover{color:var(--err)}
+.fdrawer .fnew{display:flex; flex-direction:column; gap:5px; border-top:1px solid var(--line); padding-top:8px; font-size:.8rem; color:var(--muted)}
+.fdrawer .fnew select,.fdrawer .fnew input{font:12px "Inter",system-ui,sans-serif; width:100%; padding:4px 6px}
+.fdrawer .fnote{font-size:.75rem; color:var(--muted); line-height:1.35}
+.fbtn{font:500 .72rem "Inter",system-ui,sans-serif; letter-spacing:.04em; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:6px; padding:2px 8px; cursor:pointer; text-transform:none}
+.fbtn[aria-pressed="true"]{background:var(--accent); border-color:var(--accent); color:var(--accent-ink)}
+.fbtn b{color:inherit; opacity:.8}
+.phead .r:has(#fmtBtn){display:flex; align-items:center; gap:6px} #pos{margin-right:4px}
+.CodeMirror{position:absolute; inset:0; height:auto; font:14px/1.55 "JetBrains Mono",ui-monospace,Consolas,monospace; background:var(--code-bg); color:var(--ink)}
+.CodeMirror-gutters{background:var(--gutter); border-right:1px solid var(--line)}
+.CodeMirror-linenumber{color:var(--muted)}
+.CodeMirror-cursor{border-left:2px solid var(--accent)}
+.CodeMirror-selected,.CodeMirror-focused .CodeMirror-selected{background:color-mix(in oklab,var(--accent) 22%,transparent)}
+.CodeMirror-matchingbracket{color:var(--ink)!important; background:color-mix(in oklab,var(--accent) 25%,transparent); outline:1px solid var(--accent)}
+.cm-s-default .cm-keyword{color:var(--t-kw); font-weight:500} .cm-s-default .cm-type,.cm-s-default .cm-builtin,.cm-s-default .cm-variable-3{color:var(--t-type)} .cm-s-default .cm-string,.cm-s-default .cm-string-2{color:var(--t-str)}
+.cm-s-default .cm-number,.cm-s-default .cm-atom{color:var(--t-num)} .cm-s-default .cm-comment{color:var(--t-com); font-style:italic} .cm-s-default .cm-meta{color:var(--t-meta)} .cm-s-default .cm-def{color:var(--ink); font-weight:500}
+.cm-s-default .cm-variable,.cm-s-default .cm-variable-2,.cm-s-default .cm-property,.cm-s-default .cm-operator,.cm-s-default .cm-punctuation,.cm-s-default .cm-qualifier{color:var(--ink)}
+.errline{background:color-mix(in oklab,var(--err) 14%,transparent)}
+.warnline{background:color-mix(in oklab,var(--warn) 12%,transparent)}
+.right{display:grid; grid-template-rows:minmax(0,1fr) var(--inh,auto); gap:12px; min-height:0}
+.right textarea.stdin{flex:1}
+.out{flex:1; margin:0; padding:12px 14px; overflow:auto; font:14px/1.5 "JetBrains Mono",ui-monospace,Consolas,monospace; white-space:pre-wrap; word-break:break-word; min-height:0; background:var(--code-bg)}
+.out .e{color:var(--err)} .out .w{color:var(--warn)} .out .m{color:var(--muted); font-style:italic} .out .d{color:var(--muted)}
+.out .ln{cursor:pointer; text-decoration:underline dotted}
+.hint{display:block; white-space:normal; margin:4px 0 10px; padding:7px 10px; border-left:3px solid var(--accent); background:color-mix(in oklab,var(--accent) 9%,transparent); border-radius:0 6px 6px 0; font:14px/1.45 "Inter",system-ui,sans-serif; color:var(--ink)}
+.hint b{color:var(--accent)}
+.hint code,.hintw code{font:500 .9em "JetBrains Mono",monospace; background:color-mix(in oklab,var(--ink) 8%,transparent); padding:0 4px; border-radius:4px}
+.hintw{margin:2px 0 6px 4px; padding:5px 10px; border-left:3px solid var(--err); background:color-mix(in oklab,var(--err) 9%,transparent); border-radius:0 6px 6px 0; font:13px/1.45 "Inter",system-ui,sans-serif; color:var(--ink); white-space:normal}
+.hintw b{color:var(--err)}
+.fix{font:500 12px "Inter",system-ui,sans-serif; margin:4px 6px 0 0; padding:3px 10px; border-radius:6px; border:1px solid var(--accent); background:var(--surface); color:var(--accent); cursor:pointer}
+.fix:hover{background:var(--accent); color:var(--accent-ink)}
+.fix:disabled{opacity:.45; cursor:default; background:var(--surface); color:var(--accent)}
+.CodeMirror-hints{z-index:30; background:var(--surface); border:1px solid var(--line); border-radius:7px; box-shadow:0 6px 20px rgba(0,0,0,.18); font:13px/1.4 "JetBrains Mono",monospace; padding:3px; max-height:16em}
+.CodeMirror-hint{color:var(--ink); padding:2px 8px; border-radius:4px; display:flex; gap:16px; justify-content:space-between}
+li.CodeMirror-hint-active{background:var(--accent); color:var(--accent-ink)}
+.CodeMirror-hint .hk{color:var(--muted); font-size:11px} li.CodeMirror-hint-active .hk{color:inherit; opacity:.8}
+textarea.stdin{border:0; resize:vertical; min-height:90px; padding:10px 14px; font:14px/1.5 "JetBrains Mono",monospace; background:var(--code-bg); color:var(--ink); outline:none}
+.status{display:flex; align-items:center; gap:8px; font-size:.85rem; color:var(--muted)}
+.dot{width:10px; height:10px; border-radius:50%; background:var(--muted); flex:none}
+.dot.busy{background:var(--warn); animation:pulse 1s infinite} .dot.ok{background:var(--ok)} .dot.err{background:var(--err)}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){ .dot.busy{animation:none} }
+.meter{height:5px; width:140px; border-radius:3px; background:var(--bg); overflow:hidden} .meter i{display:block; height:100%; width:0; background:var(--accent)}
+.exit{font:500 .78rem "JetBrains Mono",monospace; padding:2px 8px; border-radius:999px; border:1px solid var(--line)}
+.exit.ok{color:var(--ok); border-color:var(--ok)} .exit.bad{color:var(--err); border-color:var(--err)}
+.guide{background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:14px 16px 16px}
+.ghead{display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:10px 20px; margin-bottom:12px}
+.guide h2{font:650 1.35rem/1.1 "Inter",system-ui,sans-serif; margin:0; letter-spacing:-.015em}
+.gsub{margin:4px 0 0; color:var(--muted); font-size:.9rem}
+#gq{font:14px "Inter",system-ui,sans-serif; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:8px 10px; width:min(340px,100%)}
+.glist{display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr)); gap:10px; align-items:start}
+details.hdr{border:1px solid var(--line); border-radius:8px; background:var(--code-bg); min-width:0}
+details.hdr[open]{grid-column:1/-1}
+details.hdr summary{cursor:pointer; padding:9px 12px; display:flex; flex-wrap:wrap; gap:2px 10px; align-items:baseline; list-style:none}
+details.hdr summary .habout{flex:1 1 220px}
+details.hdr summary::-webkit-details-marker{display:none}
+details.hdr summary::before{content:"▸"; color:var(--muted); flex:none} details.hdr[open] summary::before{content:"▾"}
+.hname{font:500 .95rem "Inter",system-ui,sans-serif; color:var(--accent); flex:0 1 auto; min-width:0; overflow-wrap:anywhere}
+.habout{color:var(--muted); font-size:.88rem; min-width:0}
+.hbody{padding:0 12px 12px}
+.hrow{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:4px 16px; padding:7px 0; border-top:1px solid var(--line)}
+.hrow code{font:13px/1.5 "JetBrains Mono",monospace; color:var(--ink); white-space:pre-wrap; word-break:break-word}
+.hrow span{font-size:.9rem}
+@media (max-width:640px){ .hrow{grid-template-columns:minmax(0,1fr)} }
+.hex{margin-top:10px}
+.hex .exhead{display:flex; align-items:center; justify-content:space-between; gap:10px; font:600 .72rem "Inter",system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:6px}
+.hex pre{margin:0; padding:10px 12px; border:1px solid var(--line); border-radius:7px; background:var(--surface); font:13px/1.5 "JetBrains Mono",monospace; overflow:auto; max-height:340px}
+.hex .exin{margin-top:6px; font-size:.85rem; color:var(--muted)} .hex .exin code{font:13px "JetBrains Mono",monospace; color:var(--ink)}
+.gnone{color:var(--muted); margin:6px 0 0}
+mark{background:color-mix(in oklab,var(--warn) 30%,transparent); color:inherit; border-radius:2px}
+label.f[hidden]{display:none}
+#animBtn[hidden]{display:none}
+/* the practice problem pinned above the editor */
+.pbar{display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:7px 12px; border-radius:10px; border:1px solid color-mix(in oklab,var(--accent) 45%,var(--line)); background:linear-gradient(90deg,color-mix(in oklab,var(--accent) 16%,var(--surface)),var(--surface))}
+.pbar[hidden]{display:none}
+.pbar svg{width:19px; height:19px; stroke:var(--accent); fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.pbar .plab{font:600 .7rem "Inter",system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+.pbar .pj{font:500 .7rem "JetBrains Mono",monospace; padding:3px 6px; border-radius:5px; color:#fff; background:#1f6fb2}
+.pbar .pj.cc{background:#7b4b2a}
+.pbar a#pName{font-weight:600; color:var(--ink); text-decoration:none} .pbar a#pName:hover{color:var(--accent)}
+.pbar .prt{font:500 .78rem "JetBrains Mono",monospace; color:var(--muted)}
+.pbar .btn{padding:5px 11px; text-decoration:none}
+.ptoast{position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:9px 16px; border-radius:9px; font-size:.9rem; z-index:70; max-width:min(560px,90vw); box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.ptoast[hidden]{display:none}
+/* the animation panel: on the right, over the output, so the code stays visible and editable */
+.simpanel{position:fixed; top:var(--sidetop,10px); bottom:12px; right:16px; z-index:40; width:var(--sidew,min(780px,50vw)); max-width:calc(100vw - 32px); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; background:var(--surface); border:1px solid var(--line)}
+.simpanel[hidden]{display:none}
+.simhead{display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line)}
+.simhead b{margin-right:auto; font:650 1.05rem "Inter",system-ui,sans-serif; letter-spacing:-.015em}
+.simhead .btn{text-decoration:none; padding:5px 11px}
+.simpanel iframe{flex:1; border:0; width:100%; background:#fff}
+/* with the panel open, the editor and the output share the space to its left, one above the other */
+body.simopen .main{margin-right:calc(var(--sidew,min(780px,50vw)) + 12px)}
+body.simopen .main{grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,var(--r1,1.25fr)) minmax(0,var(--r2,1fr))}
+body.simopen .right{grid-template-rows:minmax(0,1fr) var(--inh,auto)}
+body.simopen textarea.stdin{min-height:54px}
+@media (max-width:900px){ .simpanel{width:auto; left:16px; box-shadow:0 12px 40px -8px rgba(0,0,0,.35)} body.simopen .main{margin-right:0} }
+/* wide screens have room for the code and the output side by side next to any side panel */
+@media (min-width:1700px){
+  html body:is(.vizopen,.simopen,.gitopen,.termopen) .main{grid-template-columns:minmax(0,var(--c1,1.25fr)) minmax(0,var(--c2,1fr)); grid-template-rows:minmax(0,1fr)}
+}
+/* the Example menu is as wide as its longest example; it shrinks so the toolbar does not wrap early */
+#ex{max-width:clamp(140px,14vw,280px)}
+.files{display:inline-flex; gap:6px}
+.files[hidden]{display:none}
+.exambadge{display:inline-block; vertical-align:middle; margin-left:10px; font:600 .8rem/1 "Inter",system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; color:var(--accent-ink); background:var(--err); padding:6px 10px; border-radius:6px}
+.exambadge[hidden]{display:none}
+.exam #guide, .exam #exlabel, .exam .weblink, .exam #animBtn, .exam #simPanel, .exam #pbar{display:none!important}
+.exam label.f:has(#sugg){opacity:.5}
+dialog{border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--ink); padding:20px 22px; width:min(420px,calc(100vw - 32px))}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+/* the guide and help: a panel that slides in from the right */
+dialog.drawer{margin:0 0 0 auto; padding:0; width:min(1000px,100vw); max-width:100vw; height:100vh; height:100dvh; max-height:none; border:0; border-left:1px solid var(--line); border-radius:0; background:var(--bg); display:none; flex-direction:column}
+dialog.drawer[open]{display:flex; animation:slidein .18s ease-out}
+@keyframes slidein{from{transform:translateX(40px); opacity:.4}}
+@media (prefers-reduced-motion:reduce){ dialog.drawer[open]{animation:none} }
+.dhead{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--surface); font:650 1.15rem "Inter",system-ui,sans-serif; letter-spacing:-.015em}
+.dbody{flex:1; overflow:auto; padding:14px 16px 20px; display:flex; flex-direction:column; gap:14px}
+dialog h3{margin:0 0 6px; font:650 1.25rem "Inter",system-ui,sans-serif; letter-spacing:-.015em}
+dialog p{margin:0 0 12px; color:var(--muted); font-size:.92rem}
+.pwf{display:flex; flex-direction:column; gap:4px; margin:0 0 10px; font-size:.88rem; color:var(--muted)}
+.pwf input{font:15px "JetBrains Mono",monospace; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:7px; padding:8px 10px}
+.pwf[hidden]{display:none}
+.pwerr{color:var(--err)!important; min-height:1.2em; margin:0 0 8px!important}
+.pwbtns{display:flex; justify-content:flex-end; gap:8px}
+details.help{background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:10px 14px; color:var(--muted); font-size:.9rem}
+details.help summary{cursor:pointer; color:var(--ink); font-weight:600}
+details.help li{margin:3px 0}
+footer{color:var(--muted); font-size:.85rem}
+footer a{color:var(--accent)}
+kbd{font:500 .75rem "JetBrains Mono",monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 4px; background:var(--surface)}
+/* narrow screens: the panes stack and the page scrolls (kept last so it wins over the one-screen rules) */
+@media (max-width:900px){ .wrap{height:auto; min-height:100vh} .main{grid-template-columns:minmax(0,1fr)} .editor{min-height:420px} .out{min-height:260px} }

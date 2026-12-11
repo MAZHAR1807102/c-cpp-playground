@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Playground</title>
+<meta name="description" content="Write C or C++ in the browser and see the output beside the editor. The program is compiled with Clang (WebAssembly) and re-run automatically as you type. No installation and no server.">
+<script src="theme.js"></script>
+<script src="util.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.css" integrity="sha384-bsaAhvdduZPAwUb7RRLRvDgtEtOsggrgjkr/EjPO1i/vdoi+DmdLaG79UOt6M5hD" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/hint/show-hint.css" integrity="sha384-kRjsHewXHC/tDWR5ARIYrr4L9IxbrrwQK6SDeJhyeC1zxtq7P9RYvyBp/H8lah6U" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/dialog/dialog.css" integrity="sha384-md19vSE9P4AgqWc2VTrqi+l5aPSvW1m6Fojz+kEpMvFCgZfSY7TB8vcUp6o6ncKU" crossorigin="anonymous">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/fold/foldgutter.css" integrity="sha384-gW0T7WIPsj+5+b/qOsKxiwxdUCfZsjfGtzACaGGLdwEHq/pZ4aS5daCrQznA4Y8H" crossorigin="anonymous">
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="visualize.css">
+<link rel="stylesheet" href="git-panel.css">
+<link rel="stylesheet" href="terminal-panel.css">
+<link rel="stylesheet" href="editor.css">
+</head>
+<body data-page="editor">
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>Playground <span class="exambadge" id="exambadge" hidden>Exam mode</span></h1>
+      <p class="byline">by MAZHAR</p>
+    </div>
+    <div class="hright">
+      <nav id="modes"></nav>
+      <label class="f" title="Colours of the page">Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <button class="btn" type="button" id="menuBtn" aria-haspopup="dialog" title="Header and library guide, how it works">Guide &amp; help</button>
+    </div>
+  </header>
+
+  <div class="pbar" id="pbar" hidden role="region" aria-label="Practice problem">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 6h3a3 3 0 0 1-3 4M7 6H4a3 3 0 0 0 3 4"/></svg>
+    <span class="plab">Practising</span><span class="pj" id="pJudge"></span><a id="pName" target="_blank" rel="noopener" title="Open the problem"></a><span class="prt" id="pRating"></span>
+    <span class="spacer"></span>
+    <button class="btn" type="button" id="pHints">Hints</button>
+    <button class="btn primary" type="button" id="pSubmit" title="Copy this code and open the judge's submit page">Submit ↗</button>
+    <a class="btn" href="practice.html" id="pList" title="Back to the problem list">Problems</a>
+    <button class="btn" type="button" id="pClose" title="Stop practising this problem" aria-label="Close">✕</button>
+  </div>
+
+  <div class="bar" role="toolbar" aria-label="Settings">
+    <span class="files" id="filebtns" hidden><button class="btn" type="button" id="newBtn" title="New file (Ctrl + N)">New</button><button class="btn" type="button" id="openBtn" title="Open a .c, .cpp, .java or .py file (Ctrl + O)">Open…</button><button class="btn" type="button" id="saveBtn" title="Save (Ctrl + S)">Save</button><button class="btn" type="button" id="gitBtn" aria-pressed="false" title="Git and GitHub: commit, pull, push, branches and history (Ctrl + Shift + G)"><svg class="gico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="7" r="2.2"/><path d="M6 7.2v9.6M18 9.2c0 5-12 3.5-12 7.6"/></svg> Git<b class="gitbadge" id="gitBadge" hidden></b></button><button class="btn" type="button" id="termBtn" hidden aria-pressed="false" title="Git practice terminal: type real git commands, with guided lessons (Ctrl + `)">Terminal</button></span>
+    <div class="seg" role="group" aria-label="Language"><button type="button" data-lang="c">C</button><button type="button" data-lang="cpp">C++</button><button type="button" data-lang="java">Java</button><button type="button" data-lang="python">Python</button></div>
+    <label class="f" id="stdlabel">Standard <select id="std"></select></label>
+    <label class="f" id="optlabel">Optimisation <select id="opt"><option>O0</option><option selected>O1</option><option>O2</option></select></label>
+    <label class="f" id="exlabel">Example <select id="ex"></select></label>
+    <button class="btn" type="button" id="animBtn" hidden title="Watch this algorithm animated, step by step, beside your code">▶ Animation</button>
+    <button class="btn" type="button" id="vizBtn" aria-pressed="false" title="See your code as a flowchart; for Python, also run it one step at a time">◇ Visualize</button>
+    <label class="f"><input type="checkbox" id="auto" checked> Run as I type</label>
+    <label class="f" title="Keyword suggestions while you type, and hints with fixes for errors"><input type="checkbox" id="sugg" checked> Suggestions</label>
+    <span class="spacer"></span>
+    <button class="btn primary" type="button" id="run" title="Ctrl + Enter">Run now</button>
+  </div>
+
+  <div class="main" role="main">
+    <section class="pane" aria-label="Editor">
+      <div class="phead"><button type="button" class="fbtn" id="explBtn" hidden aria-pressed="false" title="Explorer: the files of the open folder (Ctrl + Shift + E)"><svg class="gico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.2h8.5A1.5 1.5 0 0 1 21 8.7V18a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z"/></svg> Explorer</button><button type="button" class="fbtn" id="filesBtn" aria-pressed="false" title="The files of this program: add classes, headers and modules">☰ Files<b id="filesN"></b></button><span id="fname">main.cpp</span><button type="button" class="ek-chip" id="nameChip" hidden></button><span class="r"><span id="pos"></span><button type="button" class="fbtn" id="fmtBtn" title="Format the code: AStyle for C, C++ and Java, Ruff for Python (Shift + Alt + F)">{ } Format</button><button type="button" class="fbtn" id="edSet" title="Editor settings: font, text size, tabs, formatting style, naming style, shortcuts">Aa</button></span></div>
+      <div class="edbody" id="edbody">
+        <aside class="explorer" id="explorer" hidden aria-label="Explorer"></aside>
+        <aside class="fdrawer" id="fdrawer" hidden aria-label="Files">
+          <ul id="flist"></ul>
+          <div class="fnew"><span>New file</span><select id="fkind" aria-label="Kind of file"></select><input type="text" id="fname2" placeholder="Name, e.g. Animal" aria-label="Name"><button class="btn" type="button" id="fadd">Add</button></div>
+          <p class="fnote" id="fnote"></p>
+        </aside>
+        <div class="editor" id="editor"></div>
+      </div>
+    </section>
+    <div class="right">
+      <section class="pane" aria-label="Output">
+        <div class="phead">Output <span class="r status"><span class="dot" id="dot"></span><span id="stat">Starting…</span><span class="meter" id="meter" hidden><i id="bar"></i></span><span class="exit" id="exit" hidden></span></span></div>
+        <pre class="out" id="out" aria-live="polite"></pre>
+      </section>
+      <section class="pane" aria-label="Input">
+        <div class="phead"><label for="stdin">Input (stdin)</label><span class="r" id="stdinnote">read by scanf / cin; the program runs again when it changes</span></div>
+        <textarea class="stdin" id="stdin" spellcheck="false" placeholder="Type the input your program reads, e.g. 5 7"></textarea>
+      </section>
+    </div>
+  </div>
+</div>
+
+<aside class="simpanel" id="simPanel" hidden aria-label="Algorithm animation">
+  <div class="simhead"><b id="simName">Animation</b><a class="btn" id="simFull" href="algorithms.html">All simulations</a><button class="btn" type="button" id="simClose" title="Close (Esc)">Close</button></div>
+  <iframe id="simFrame" title="Algorithm animation"></iframe>
+</aside>
+
+<aside class="gitpanel" id="gitPanel" hidden aria-label="Git and GitHub"></aside>
+<aside class="termpanel" id="termPanel" hidden aria-label="Git practice terminal"></aside>
+
+<aside class="vizpanel" id="vizPanel" hidden aria-label="Flowchart and step-through">
+  <div class="vizhead">
+    <b>Visualize</b>
+    <select id="vizFn" aria-label="Which function to draw" hidden></select>
+    <span class="vizzoom" role="group" aria-label="Zoom"><button type="button" id="vizZoomOut" title="Zoom out">−</button><button type="button" id="vizZoomFit" title="Fit to the panel">100%</button><button type="button" id="vizZoomIn" title="Zoom in">+</button></span>
+    <span class="grow"></span>
+    <button class="btn" type="button" id="vizStepBtn" aria-pressed="false" title="Run the program one step at a time and watch every variable change">▶ Step through</button>
+    <button class="btn" type="button" id="vizClose" title="Close (Esc)">Close</button>
+  </div>
+  <div class="viznote" id="vizNote" hidden></div>
+  <div class="vizchart" id="vizChart" aria-label="Flowchart of the code"></div>
+  <div class="vizlegend" aria-hidden="true">
+    <span><svg viewBox="0 0 22 14"><rect x="1" y="2" width="20" height="10" rx="5" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg>start / end</span>
+    <span><svg viewBox="0 0 22 14"><rect x="1" y="2" width="20" height="10" rx="1.5" fill="none" stroke="var(--muted)" stroke-width="1.5"/></svg>step</span>
+    <span><svg viewBox="0 0 22 14"><polygon points="4,2 21,2 18,12 1,12" fill="none" stroke="var(--ok)" stroke-width="1.5"/></svg>input / output</span>
+    <span><svg viewBox="0 0 22 14"><polygon points="11,1 21,7 11,13 1,7" fill="none" stroke="var(--warn)" stroke-width="1.5"/></svg>decision</span>
+    <span><svg viewBox="0 0 22 14"><rect x="1" y="2" width="20" height="10" fill="none" stroke="var(--t-kw)" stroke-width="1.5"/><path d="M4 2v10M18 2v10" stroke="var(--t-kw)" stroke-width="1.2"/></svg>function call (double-click to open)</span>
+    <span><svg viewBox="0 0 22 14"><circle cx="11" cy="7" r="6" fill="var(--ink)"/></svg>connector: break / continue jump to the same letter</span>
+  </div>
+  <section class="vizstep" id="vizStepper" hidden aria-label="Step through">
+    <div class="vizctl">
+      <button class="btn" type="button" id="vizFirst" title="First step">⏮</button>
+      <button class="btn" type="button" id="vizPrev" title="Previous step (←)">◀</button>
+      <button class="btn primary" type="button" id="vizPlay">Play</button>
+      <button class="btn" type="button" id="vizNext" title="Next step (→)">▶</button>
+      <button class="btn" type="button" id="vizLast" title="Last step">⏭</button>
+      <input type="range" id="vizRange" min="0" max="0" value="0" aria-label="Step">
+      <span class="cnt" id="vizCount"></span>
+      <select id="vizSpeed" aria-label="Speed"><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option></select>
+      <label class="f" title="Draw lists of numbers as bars"><input type="checkbox" id="vizBars"> Bars</label>
+    </div>
+    <div class="vizmsg" id="vizMsg"></div>
+    <div class="vizbody"><div class="vizframes" id="vizFrames"></div><pre class="vizout" id="vizOut"></pre></div>
+  </section>
+</aside>
+
+<dialog id="drawer" class="drawer" aria-label="Guide and help">
+  <div class="dhead"><b>Guide &amp; help</b><button class="btn" type="button" id="drawerClose" title="Close (Esc)">Close</button></div>
+  <div class="dbody">
+    <section class="guide" id="guide" aria-labelledby="guide-title">
+      <div class="ghead">
+        <div>
+          <h2 id="guide-title">Header guide</h2>
+          <p class="gsub" id="gsub">Which header to include for each function, how to write it, and what it does.</p>
+        </div>
+        <input type="search" id="gq" placeholder="Search, e.g. sort, strlen, setprecision" aria-label="Search the header guide" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="glist" id="glist"></div>
+      <p class="gnone" id="gnone" hidden>Nothing matches. Try a function name such as <code>printf</code> or <code>push_back</code>.</p>
+    </section>
+
+    <details class="help">
+      <summary>How it works and what is supported</summary>
+      <ul>
+        <li>Everything runs in your browser; nothing is sent to a server. Each language's tools download the first time you use that language and are cached after that.</li>
+        <li><b>C and C++:</b> Clang/LLVM 22 compiled to WebAssembly (the <a href="https://yowasp.org/">YoWASP</a> build), about 100 MB. Programs run as WebAssembly (WASI) with <a href="https://github.com/bjorn3/browser_wasi_shim">browser_wasi_shim</a> in a separate worker.</li>
+        <li><b>Python:</b> CPython 3.14 compiled to WebAssembly (<a href="https://pyodide.org/">Pyodide</a>), about 14 MB, with the whole standard library (math, random, collections and so on). For numpy, pandas, scikit-learn and plots, use the <b>Notebook</b> (switch at the top).</li>
+        <li><b>Java:</b> OpenJDK's <code>javac</code> and the <a href="https://teavm.org/">TeaVM</a> compiler running in the browser (<a href="https://github.com/live-codes/java">LiveCodes java-wasm</a>), about 8 MB. It understands modern Java (records, switch expressions, text blocks) and runs programs on TeaVM's version of the standard library, which covers the common classes (Scanner, String, Math, ArrayList, HashMap, streams…) but not all of them. An out-of-bounds array access stops the program even inside <code>try</code>/<code>catch</code>; output appears when the program finishes; a run, compiling included, is stopped after 10 seconds.</li>
+        <li>Standard input is the text in the Input box, read all at once. A program that waits for more input than you gave sees end-of-file.</li>
+        <li><code>#include &lt;bits/stdc++.h&gt;</code> works in C++: it includes every standard header (except <code>&lt;csetjmp&gt;</code> and <code>&lt;csignal&gt;</code>, which WebAssembly cannot support). It makes compiling take a second or so longer.</li>
+        <li>C++ is compiled with <code>-fno-exceptions</code>: <code>throw</code> and <code>try</code> are not available. Threads, networking and files outside the program are not available either.</li>
+        <li><b>Theme:</b> choose System, Light or Dark in the toolbar; the choice is remembered in this browser.</li>
+        <li>A run is stopped after 5 seconds (Java: 10 seconds), so an infinite loop cannot freeze the page. Output is cut off after 200,000 characters.</li>
+        <li>With <b>Suggestions</b> on, a list of keywords, library names and names from your code appears as you type (pick with <kbd>Enter</kbd> or <kbd>Tab</kbd>, close with <kbd>Esc</kbd>, open it any time with <kbd>Ctrl</kbd> + <kbd>Space</kbd>). Errors get a short explanation and, when there is an obvious fix, a button that applies it. Untick Suggestions to turn both off.</li>
+        <li><b>◇ Visualize</b> draws your code as a flowchart (C, C++, Java and Python), one chart per function: diamonds are decisions and loops, slanted boxes are input and output, and lettered circles show where <code>break</code> and <code>continue</code> jump to. Click a shape to find its code; moving the cursor highlights the matching shape. <b>Step through</b> (all four languages) runs the program one line at a time and shows every variable, array, list, map and object as it changes, with the flowchart following along into each function call (at most 1,500 steps). For C, C++ and Java the program is compiled again with a hidden step recorder, which takes a few seconds; pointers show as addresses.</li>
+        <li><kbd>Ctrl</kbd> + <kbd>Enter</kbd> runs immediately. Click a line number in an error message to jump to it. Your code is kept in this browser.</li>
+      </ul>
+    </details>
+    <footer>Made by Mazharul Islam<span class="weblink"> · <a href="https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest">Download the offline app (Windows, Mac, Linux)</a> · <a href="https://mazhar1807102.github.io/algorithm-simulations/">Algorithm simulations</a></span></footer>
+  </div>
+</dialog>
+
+<dialog id="pwdlg" aria-labelledby="pwtitle">
+  <form id="pwform">
+    <h3 id="pwtitle">Start exam mode</h3>
+    <p id="pwtext"></p>
+    <label class="pwf">Password <input type="password" id="pw1" autocomplete="off"></label>
+    <label class="pwf" id="pw2row">Type it again <input type="password" id="pw2" autocomplete="off"></label>
+    <p class="pwerr" id="pwerr" role="alert"></p>
+    <div class="pwbtns"><button type="button" class="btn" id="pwcancel">Cancel</button><button type="submit" class="btn primary" id="pwok">OK</button></div>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/lib/codemirror.js" integrity="sha384-/WlgLpnUCi+5eS6SnLPKTwRY0l8X4TxBIroMKS0KpFjlFoST+ZbSMKqTpgS24m8i" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/clike/clike.js" integrity="sha384-txL4kxr802YbAaLy3urGcIEFkA7eI74BVEZ/82D6lVcn/Frj3tqKr7IGx72LSajO" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/mode/python/python.js" integrity="sha384-HcVkwdWB4VAA451RvHXtgHgKx0HvmXKY5p1sOBHIK1IpkZJ4CnOzGULahXqEzcGX" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/edit/matchbrackets.js" integrity="sha384-VTfea43jk3cts7Fd5DbskOZKCo1P+X4qCWSv0+oIhMKaSymJL4+KZ9eC6VzkZbab" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/edit/closebrackets.js" integrity="sha384-pF/JiVjqZ1pMXmw6/3YCvu7PgYNcVJTxusZ7AuvTvSFR9iw74b85dWF5WYXeQ5t5" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/hint/show-hint.js" integrity="sha384-7YF+32K7pxqySLbkmnglX0UYFsJDpzOk3QbnCTHWIdd5/LjRxlGUzq8/yyf4qntj" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/runmode/runmode.js" integrity="sha384-a+4egokS9fnOcdbB1somLN0520aIQcpxEMFvAUJEXs761Y3m9uFEIOqppP8cH2LI" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/comment/comment.js" integrity="sha384-ZkNvHhT9n7xLw7JQGSpYm5KgXoII4/ZU231iV1M5a7PTxi8RvkvDoXNcL3s6xXYg" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/dialog/dialog.js" integrity="sha384-FV8vL89nnU1VWPuHBUuUYCYWH8ozli0A7PAY8C7CJd4oRDnQZ80UNPQjXcRp6mfq" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/search/searchcursor.js" integrity="sha384-Fb0JQymUnTS6/ObRqQC2jFewjRP/5GdhVYdNSrgR5LhWLaTDi2OPvCRqoJlRGrDm" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/search/search.js" integrity="sha384-YOqVmw4q7LIontAg+aAO3ue2A9YlY53lFxQyY4JnsmE1/Wdv4NEvyMa04z7nffwb" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/search/jump-to-line.js" integrity="sha384-qU9pfFaYcEkul+GsCYBPyiV4+N4xbAzYE/AjabTWGi44x+I3pC7J9SvmTMElGRMD" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/search/match-highlighter.js" integrity="sha384-fnAjvv47weGNQAPIRxOB+5p5b+j9yEb6g9Rlw1Vj0ks5pghhQ/IJ6UGvoJF7VUC2" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/selection/active-line.js" integrity="sha384-QhD10EHRrst6CIOzeEBXQhUT95YVJN1EV8uX2Jb5S3+qw/ozbvUE5Zn5uILnZg96" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/fold/foldcode.js" integrity="sha384-CuXFmAVUOt4I7Pd2lbA7N/01JQ8nPHBjG3RD8XQEA7GliZKXWgHCKoGdgdYV23JU" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/fold/foldgutter.js" integrity="sha384-RGh7YF44e45iAIqueURleEQC7RHvpzMUdpU+fqiIsbOOJdgupIf+287BbM1za4vJ" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/fold/brace-fold.js" integrity="sha384-Gk9oy57aJ1GhL9olRThY4/vt43s3ITCd6Z8IW0fG1YMs41LbcmCQOmmvIhk17m7p" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.16/addon/fold/indent-fold.js" integrity="sha384-9r+fgxpih6fiq1npDcomVzD56SHEipU+/UESv4D31bSHY9YatUo8O7zi1PPPjeyk" crossorigin="anonymous"></script>
+<script src="editor-kit.js"></script>
+<script src="guide.js"></script>
+<script src="guide-more.js"></script>
+<script src="examples-c.js"></script>
+<script src="examples-cpp.js"></script>
+<script src="examples-java.js"></script>
+<script src="examples-python.js"></script>
+<script src="examples-algo.js"></script>
+<script src="examples-oop.js"></script>
+<script src="split.js"></script>
+<script src="practice-hints.js"></script>
+<script src="features.js"></script>
+<script src="picker.js"></script>
+<script src="shell.js"></script>
+<script src="diagnostics.js"></script>
+<script src="editor.js"></script>
+<script type="module" src="parser.js"></script>
+<script src="git-panel.js"></script>
+<script src="terminal-panel.js"></script>
+</body>
+</html>
