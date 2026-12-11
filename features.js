@@ -23,6 +23,7 @@
     verilog: 'Verilog and circuit designer',
     git: 'Git panel and Git practice terminal'
   };
+  const SHORT = { visualize: 'Visualize', algorithms: 'Algorithm animations', notebook: 'Python notebook', verilog: 'Verilog', git: 'Git' };
   const PAGE_FEATURE = { notebook: 'notebook', verilog: 'verilog', algorithms: 'algorithms' };
 
   // locked.html stands in for a paid page (notebook.html, verilog.html): it takes that page's name for the tabs
@@ -44,23 +45,23 @@
   const fmtDate = d => new Date(d + 'T00:00:00Z').toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 
   /* ---------- the explanation and the unlock form ---------- */
-  function content(name, inline) {
+  function content(name, inline, title) {
     const s = state(), f = NAMES[name];
     if (s.status === 'web') {
-      return `<h2>${f ? esc(f) + ' is in the desktop app' : 'Get the desktop app'}</h2>
-        <p>The website has the code editor, Practice and the C++ STL guide. The free <b>Playground desktop app</b>
-        (Windows, Mac, Linux) also has Visualize, the algorithm animations, the Python notebook, Verilog and Git, and it works with no internet.</p>
-        <p class="pgf-small">Every feature is free in the app for 30 days. After that the code editor stays free; the other features need a token.</p>
-        <div class="pgf-actions"><a class="btn primary" href="${DOWNLOAD}">Download the app</a>${inline ? '' : '<button class="btn" type="button" data-pgf-close>Close</button>'}</div>`;
+      // the website says what the app has, in a few words (prices and the trial are explained in the app)
+      const d = osDownload();
+      return `<h2>${f ? esc(SHORT[name] || f) + ' is in the app' : 'Get the Playground app'}</h2>
+        <p>Get Playground for your computer. It works without internet.</p>
+        <div class="pgf-actions"><a class="btn primary pgf-big" href="${d.os ? d.href : DOWNLOAD}">${DL_ICON}${d.name ? 'Download for ' + d.name : 'Download the app'}</a>${inline ? `<a class="btn" href="${DOWNLOAD}">Other computers</a>` : '<button class="btn" type="button" data-pgf-close>Close</button>'}</div>`;
     }
     let head;
     if (s.status === 'licensed') head = `<p class="pgf-ok">Unlocked ${s.until ? 'until ' + esc(fmtDate(s.until)) : 'for life'}. Thank you!</p>`;
-    else if (s.status === 'trial') head = `<p>Free trial: <b>${s.daysLeft} day${s.daysLeft === 1 ? '' : 's'} left</b>. Every feature works until then.</p>`;
+    else if (s.status === 'trial') head = `<p>Your free trial ends in <b>${s.daysLeft} day${s.daysLeft === 1 ? '' : 's'}</b>. Unlock now to keep every feature.</p>`;
     else if (s.status === 'clock') head = `<p class="pgf-warn">This computer's date seems to have been set back. Set the correct date and time, then open Playground again.</p>`;
     else head = `<p>${s.ended ? 'Your token ended on ' + esc(fmtDate(s.ended)) + '.' : 'Your 30-day free trial has ended.'} The code editor, Practice and the STL guide stay free.</p>`;
     const prices = PAYMENT.prices.map(([k, v]) => `<li><span>${esc(k)}</span><b>${esc(v)}</b></li>`).join('');
-    return `<h2>${f && !s.entitled ? esc(f) + ' needs a token' : 'Unlock all features'}</h2>${head}
-      <p class="pgf-small">Paid features: ${Object.values(NAMES).map(esc).join(' · ')}.</p>
+    return `<h2>${title ? esc(title) : f && !s.entitled ? esc(f) + ' needs a token' : 'Unlock all features'}</h2>${head}
+      <p class="pgf-small">Includes ${Object.values(SHORT).map(esc).join(' · ')}.</p>
       <div class="pgf-grid">
         <div><h3>1. Get a token</h3><ul class="pgf-prices">${prices}</ul>
           <p class="pgf-small">Pay by <b>bKash</b> to <b>${esc(PAYMENT.bkash)}</b>. Then send the bKash transaction ID and this computer's code on <b>WhatsApp</b> to <b>${esc(PAYMENT.whatsapp)}</b>. You get a token back, usually the same day.</p>
@@ -133,19 +134,13 @@
     host.innerHTML = `<div class="pgf-dlg pgf-inline">${content(name, true)}</div>`;
     wire(host);
   }
-  // a few days before the trial ends: a quiet reminder, once a day
+  // the last 7 days of the trial: the payment window, once a day
   function reminder() {
     const s = state();
-    if (s.status !== 'trial' || s.daysLeft > 5) return;
+    if (s.status !== 'trial' || s.daysLeft > 7) return;
     const k = 'pg.trialNote', today = new Date().toISOString().slice(0, 10);
     try { if (localStorage.getItem(k) === today) return; localStorage.setItem(k, today); } catch (_) {}
-    const n = document.createElement('div');
-    n.className = 'pgf-toast';
-    n.innerHTML = `Free trial: ${s.daysLeft} day${s.daysLeft === 1 ? '' : 's'} left. <button class="btn" type="button">Unlock…</button><button class="pgf-x" type="button" aria-label="Close">×</button>`;
-    n.querySelector('.btn').onclick = () => { n.remove(); ask(''); };
-    n.querySelector('.pgf-x').onclick = () => n.remove();
-    document.body.appendChild(n);
-    setTimeout(() => n.remove(), 15000);
+    setTimeout(() => { if (!dlg) show(content('', false, 'Keep enjoying the advanced features'), 'Unlock'); }, 2000);
   }
   /* ---------- the website: the app's download, offered in the header and once per visit ---------- */
   const REL = 'https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest/download/';
@@ -164,7 +159,7 @@
     if (D || mobile || !box || onDownloadPage() || box.querySelector('.pgf-get')) return;
     const a = document.createElement('a');
     a.className = 'pgf-get'; a.href = DOWNLOAD;
-    a.title = 'The free desktop app: works with no internet, and has Visualize, the notebook, Verilog and Git';
+    a.title = 'Playground for your computer: works without internet';
     a.innerHTML = DL_ICON + '<span>Download app</span>';
     box.prepend(a);
   }
@@ -174,13 +169,10 @@
     setTimeout(() => {
       if (dlg) return;   // another dialog is open: not now
       const d = osDownload();
-      show(`<h2>Get the free Playground app</h2>
-        <p>Everything on this website and more, on your own computer.</p>
-        <ul class="pgf-list"><li>Works with <b>no internet</b>: at home, in the lab and in the exam hall</li>
-          <li><b>Visualize</b>: see your code as a flowchart and run it step by step</li>
-          <li><b>Algorithm animations</b>: sorting, searching, graphs and more, step by step</li>
-          <li><b>Python notebook</b>, <b>Verilog</b> and <b>Git</b></li>
-          <li>Every feature <b>free for 30 days</b></li></ul>
+      show(`<h2>Get the Playground app</h2>
+        <ul class="pgf-list"><li>Works without internet</li>
+          <li>Flowcharts and step-by-step runs</li>
+          <li>Algorithm animations, Python notebook, Verilog and Git</li></ul>
         <div class="pgf-actions"><a class="btn primary pgf-big" href="${d.href}" data-pgf-dl>${DL_ICON}${d.name ? 'Download for ' + d.name : 'Download the app'}</a>
           <a class="btn" href="${DOWNLOAD}">Other computers</a><button class="btn" type="button" data-pgf-close>Not now</button></div>`, 'Get the app');
       const big = dlg.querySelector('[data-pgf-dl]');

@@ -1,4 +1,4 @@
-// The download page: the right installer for this computer, its install steps first, and the prices (from features.js).
+// The download page: the right installer for this computer, with its install steps first.
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -11,7 +11,7 @@
     const first = links.find(a => a.dataset.os === os);
     $('main').href = first.href;
     $('mainLabel').textContent = 'Download for ' + NAMES[os];
-    $('mainSub').textContent = (os === 'win' ? 'Installer for Windows 10 and 11. ' : os === 'mac' ? 'For Apple Silicon and Intel Macs. ' : 'For Ubuntu and Debian (other systems: AppImage below). ') + 'Free for 30 days with every feature.';
+    $('mainSub').textContent = os === 'win' ? 'For Windows 10 and 11.' : os === 'mac' ? 'For Apple Silicon and Intel Macs.' : 'For Ubuntu and Debian (other systems: AppImage below).';
   } else if (mobile) {
     $('main').hidden = true; $('mainSub').hidden = true; $('mobile').hidden = false;
   }
@@ -21,10 +21,6 @@
   if (!os) $('otherSteps').hidden = true;
   const v = document.body.dataset.version;
   if (v && !v.startsWith('__')) $('ver').textContent = 'Version ' + v + ' · ';
-  const F = window.PGFeatures, P = F && F.PAYMENT;
-  if (P) {
-    $('prices').innerHTML = P.prices.map(([k, p]) => `<div><b>${p}</b><span>${k}</span></div>`).join('');
-    $('how').innerHTML = `Pay by <b>bKash</b> to <b>${P.bkash}</b>, then send the transaction ID and your computer's code on <b>WhatsApp</b> to <b>${P.whatsapp}</b>. You get a token back, usually the same day.`;
-    $('report').href = F.reportLink();
-  }
+  const F = window.PGFeatures;
+  if (F) $('report').href = F.reportLink();
 })();
