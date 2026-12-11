@@ -5,8 +5,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Playground Algorithms</title>
-<meta name="description" content="Animated, step-by-step algorithm simulations (sorting, graph search, shortest paths, spanning trees, string matching, dynamic programming, N-Queens, TSP, game theory) with the code in C, C++, Java and Python.">
+<title>Playground</title>
+<meta name="description" content="Playground: this feature is in the desktop app.">
 <script src="theme.js"></script>
 <script src="util.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -61,7 +61,7 @@ iframe{flex:1; width:100%; border:0; background:#fff}
 @media (max-width:860px){ .wrap{height:auto} .main{grid-template-columns:minmax(0,1fr)} nav.toc{max-height:none} iframe{height:85vh; flex:none} }
 </style>
 </head>
-<body data-page="algorithms">
+<body data-page="locked">
 <div class="wrap">
   <header>
     <div class="brand">
@@ -73,21 +73,9 @@ iframe{flex:1; width:100%; border:0; background:#fff}
       <label class="f" title="Colours of the page">Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
     </div>
   </header>
-  <div class="main" role="main">
-    <nav class="toc" id="toc" aria-label="Simulations"></nav>
-    <section class="viewer" aria-labelledby="simTitle">
-      <div class="vhead"><h2 id="simTitle"></h2><a class="btn" id="newTab" target="_blank" rel="noopener" title="Open this simulation on its own">Open in a new tab</a></div>
-      <div class="code" id="code"></div>
-      <iframe id="frame" title="Algorithm simulation"></iframe>
-    </section>
-  </div>
+  <!-- in the desktop app after the trial, and on the website: this page stands in for a paid page (features.js fills it) -->
+  <main id="pgfPage" role="main"></main>
 </div>
-<script src="examples-c.js"></script>
-<script src="examples-cpp.js"></script>
-<script src="examples-java.js"></script>
-<script src="examples-python.js"></script>
-<script src="examples-algo.js"></script>
-<script src="algorithms.js"></script>
 <script src="features.js"></script>
 <script src="picker.js"></script>
 <script src="shell.js"></script>

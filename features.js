@@ -1,7 +1,7 @@
 // Free and paid features, shared by every page.
 //
-// Free everywhere: the code editor (write, run, input, errors, examples), Practice, the C++ STL guide and Algorithms.
-// Paid: Visualize, the Python notebook, Verilog and Git. The website does not have them (they are in the desktop app);
+// Free everywhere: the code editor (write, run, input, errors, examples), Practice and the C++ STL guide.
+// Paid: Visualize, the algorithm animations, the Python notebook, Verilog and Git. The website does not have them (they are in the desktop app);
 // the desktop app has them free for 30 days, then they need a token (desktop/license.js checks it).
 //
 // PGFeatures.allowed(name) says whether a paid feature can be used here; PGFeatures.ask(name) explains and, in the
@@ -18,11 +18,12 @@
   const DOWNLOAD = 'download.html';
   const NAMES = {
     visualize: 'Visualize (flowcharts and step-by-step runs)',
+    algorithms: 'Algorithm animations',
     notebook: 'Python notebook',
     verilog: 'Verilog and circuit designer',
     git: 'Git panel and Git practice terminal'
   };
-  const PAGE_FEATURE = { notebook: 'notebook', verilog: 'verilog' };
+  const PAGE_FEATURE = { notebook: 'notebook', verilog: 'verilog', algorithms: 'algorithms' };
 
   // locked.html stands in for a paid page (notebook.html, verilog.html): it takes that page's name for the tabs
   if (document.body && document.body.dataset.page === 'locked') {
@@ -47,8 +48,8 @@
     const s = state(), f = NAMES[name];
     if (s.status === 'web') {
       return `<h2>${f ? esc(f) + ' is in the desktop app' : 'Get the desktop app'}</h2>
-        <p>The website has the code editor, Practice, the C++ STL guide and Algorithms. The free <b>Playground desktop app</b>
-        (Windows, Mac, Linux) also has Visualize, the Python notebook, Verilog and Git, and it works with no internet.</p>
+        <p>The website has the code editor, Practice and the C++ STL guide. The free <b>Playground desktop app</b>
+        (Windows, Mac, Linux) also has Visualize, the algorithm animations, the Python notebook, Verilog and Git, and it works with no internet.</p>
         <p class="pgf-small">Every feature is free in the app for 30 days. After that the code editor stays free; the other features need a token.</p>
         <div class="pgf-actions"><a class="btn primary" href="${DOWNLOAD}">Download the app</a>${inline ? '' : '<button class="btn" type="button" data-pgf-close>Close</button>'}</div>`;
     }
@@ -56,7 +57,7 @@
     if (s.status === 'licensed') head = `<p class="pgf-ok">Unlocked ${s.until ? 'until ' + esc(fmtDate(s.until)) : 'for life'}. Thank you!</p>`;
     else if (s.status === 'trial') head = `<p>Free trial: <b>${s.daysLeft} day${s.daysLeft === 1 ? '' : 's'} left</b>. Every feature works until then.</p>`;
     else if (s.status === 'clock') head = `<p class="pgf-warn">This computer's date seems to have been set back. Set the correct date and time, then open Playground again.</p>`;
-    else head = `<p>${s.ended ? 'Your token ended on ' + esc(fmtDate(s.ended)) + '.' : 'Your 30-day free trial has ended.'} The code editor, Practice, the STL guide and Algorithms stay free.</p>`;
+    else head = `<p>${s.ended ? 'Your token ended on ' + esc(fmtDate(s.ended)) + '.' : 'Your 30-day free trial has ended.'} The code editor, Practice and the STL guide stay free.</p>`;
     const prices = PAYMENT.prices.map(([k, v]) => `<li><span>${esc(k)}</span><b>${esc(v)}</b></li>`).join('');
     return `<h2>${f && !s.entitled ? esc(f) + ' needs a token' : 'Unlock all features'}</h2>${head}
       <p class="pgf-small">Paid features: ${Object.values(NAMES).map(esc).join(' · ')}.</p>
@@ -116,7 +117,7 @@
   addEventListener('keydown', e => { if (dlg && e.key === 'Escape') { e.preventDefault(); close(); } }, true);
 
   // the buttons of paid features: checked before their own handlers
-  const GATES = { vizBtn: 'visualize', vizStepBtn: 'visualize', gitBtn: 'git', termBtn: 'git' };
+  const GATES = { vizBtn: 'visualize', vizStepBtn: 'visualize', animBtn: 'algorithms', gitBtn: 'git', termBtn: 'git' };
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('button[id]');
     const f = b && GATES[b.id];
@@ -177,6 +178,7 @@
         <p>Everything on this website and more, on your own computer.</p>
         <ul class="pgf-list"><li>Works with <b>no internet</b>: at home, in the lab and in the exam hall</li>
           <li><b>Visualize</b>: see your code as a flowchart and run it step by step</li>
+          <li><b>Algorithm animations</b>: sorting, searching, graphs and more, step by step</li>
           <li><b>Python notebook</b>, <b>Verilog</b> and <b>Git</b></li>
           <li>Every feature <b>free for 30 days</b></li></ul>
         <div class="pgf-actions"><a class="btn primary pgf-big" href="${d.href}" data-pgf-dl>${DL_ICON}${d.name ? 'Download for ' + d.name : 'Download the app'}</a>
