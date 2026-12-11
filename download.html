@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Download Playground</title>
+<meta name="description" content="Download Playground for Windows, Mac or Linux: C, C++, Java, Python, Verilog, a Python notebook and Git, with no internet needed.">
+<script src="theme.js"></script>
+<script src="util.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="shell.css">
+<style>
+:root{
+  --bg:#eef2f5; --surface:#fff; --ink:#16202a; --muted:#5a6876; --line:#d3dbe3; --accent:#0a6f8c; --accent-ink:#fff;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0e1318; --surface:#17202a; --ink:#e4ebf2; --muted:#93a2b1; --line:#2b3845; --accent:#4cb8d8; --accent-ink:#06222b;
+  color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0e1318; --surface:#17202a; --ink:#e4ebf2; --muted:#93a2b1; --line:#2b3845; --accent:#4cb8d8; --accent-ink:#06222b;
+  color-scheme:dark }
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg); color:var(--ink); font:14px/1.5 "Inter",system-ui,sans-serif; padding:0 16px; -webkit-font-smoothing:antialiased; font-feature-settings:"cv11","ss01"}
+b,strong{font-weight:600}
+.wrap{height:100vh; height:100dvh; padding:10px 0 12px; display:flex; flex-direction:column; gap:10px}
+header{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 20px}
+.hright{display:flex; flex-wrap:wrap; align-items:center; gap:8px}
+h1{font:650 1.3rem/1.1 "Inter",system-ui,sans-serif; margin:0; letter-spacing:-.015em}
+.byline{margin:2px 0 0; font-size:.85rem; color:var(--muted)}
+label.f{display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted)}
+select{font:14px "Inter",system-ui,sans-serif; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px}
+.btn{font:500 13px/16px "Inter",system-ui,sans-serif; border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:7px; padding:5px 11px; cursor:pointer; white-space:nowrap; text-decoration:none; display:inline-block}
+.btn:hover{border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
+.main{flex:1; min-height:0; display:grid; grid-template-columns:230px minmax(0,1fr); gap:12px}
+nav.toc{background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:10px 8px; overflow:auto}
+nav.toc h3{font:600 .7rem "Inter",system-ui,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:10px 8px 4px}
+nav.toc h3:first-child{margin-top:2px}
+nav.toc a{display:block; padding:5px 8px; border-radius:6px; color:var(--ink); text-decoration:none; font-size:.93rem; line-height:1.3}
+nav.toc a:hover{background:var(--bg)}
+nav.toc a[aria-current="true"]{background:color-mix(in oklab,var(--accent) 15%,transparent); color:var(--accent); font-weight:600}
+nav.toc a small{display:block; color:var(--muted); font-size:.75rem; font-weight:400}
+.viewer{display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--surface); border:1px solid var(--line); border-radius:10px; overflow:hidden}
+.vhead{display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:8px 12px; border-bottom:1px solid var(--line)}
+.vhead h2{font:650 1.15rem "Inter",system-ui,sans-serif; margin:0 auto 0 0; letter-spacing:-.015em}
+.code{display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:7px 12px; border-bottom:1px solid var(--line); background:var(--bg); font-size:.88rem}
+.code[hidden]{display:none}
+.code .prog{display:inline-flex; align-items:center; gap:5px}
+.code .prog b{font-weight:600; margin-right:2px}
+.code .lab{color:var(--muted)}
+.code .btn{padding:3px 9px; font-size:.8rem}
+iframe{flex:1; width:100%; border:0; background:#fff}
+.examMsg{color:var(--muted); padding:20px}
+@media (max-width:860px){ .wrap{height:auto} .main{grid-template-columns:minmax(0,1fr)} nav.toc{max-height:none} iframe{height:85vh; flex:none} }
+
+/* download page */
+.dl{max-width:960px; margin:0 auto}
+.hero{text-align:center; padding:34px 16px 26px}
+.hero h2{font:650 clamp(1.5rem,3.4vw,2.1rem)/1.15 "Inter",system-ui,sans-serif; letter-spacing:-.02em; margin:0 0 10px}
+.hero p.lead{font-size:1.02rem; color:var(--muted); margin:0 auto 22px; max-width:620px}
+.bigbtn{display:inline-flex; align-items:center; gap:10px; padding:14px 26px; border-radius:12px; background:var(--accent); color:var(--accent-ink); font:600 1.05rem/1 "Inter",system-ui,sans-serif; text-decoration:none;
+  box-shadow:0 10px 24px -12px color-mix(in oklab,var(--accent) 80%,transparent)}
+.bigbtn:hover{filter:brightness(1.07)}
+.bigbtn svg{width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.sub{margin-top:12px; font-size:13px; color:var(--muted)} .sub a{color:var(--accent)}
+.others{display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:18px}
+.others a{font-size:13px; padding:6px 12px; border:1px solid var(--line); border-radius:8px; color:var(--ink); text-decoration:none; background:var(--surface)}
+.others a:hover{border-color:var(--accent)}
+.cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin:10px 0 24px}
+.card{background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:18px 20px}
+.card h3{margin:0 0 10px; font:600 1rem/1.3 "Inter",system-ui,sans-serif}
+.card ol,.card ul{margin:0; padding-left:20px} .card li{margin:5px 0}
+.card details{margin-top:10px; font-size:13.5px} .card summary{cursor:pointer; color:var(--accent); font-weight:500}
+.card code{font:13px "JetBrains Mono",ui-monospace,monospace; background:var(--bg); border:1px solid var(--line); border-radius:5px; padding:1px 5px; word-break:break-all}
+.prices{display:flex; gap:10px; margin:10px 0} .prices div{flex:1; text-align:center; border:1px solid var(--line); border-radius:10px; padding:10px; background:var(--bg)}
+.prices b{display:block; font-size:1.3rem} .prices span{font-size:12px; color:var(--muted)}
+.feat{display:grid; grid-template-columns:1fr 1fr; gap:4px 14px; font-size:13.5px; margin:8px 0}
+.small{font-size:13px; color:var(--muted)}
+.btnrow{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px}
+.btnrow a{text-decoration:none}
+footer{text-align:center; color:var(--muted); font-size:13px; padding:18px 0 26px}
+</style>
+</head>
+<body data-page="download" data-version="1.17.1">
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>Playground</h1>
+      <p class="byline">by MAZHAR</p>
+    </div>
+    <div class="hright">
+      <a class="btn" href="index.html">Open the website</a>
+      <label class="f" title="Colours of the page">Theme <select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    </div>
+  </header>
+  <main class="dl" role="main">
+    <section class="hero">
+      <h2>Playground for your computer</h2>
+      <p class="lead">C, C++, Java, Python and Verilog, with flowcharts, a Python notebook and Git. It works with <b>no internet</b>: at home, in the lab and in the exam hall.</p>
+      <a class="bigbtn" id="main" href="https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg><span id="mainLabel">Download Playground</span></a>
+      <p class="sub" id="mainSub">Free for 30 days with every feature.</p>
+      <p class="sub" id="mobile" hidden>Playground is for Windows, Mac and Linux computers. On a phone or tablet, <a href="index.html">use the website</a>.</p>
+      <div class="others" id="others" aria-label="All downloads">
+        <a data-os="win" href="https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest/download/Playground-Windows-Setup.exe">Windows (installer)</a>
+        <a data-os="win" href="https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest/download/Playground-Windows-Portable.exe">Windows (portable, no install)</a>
+        <a data-os="mac" href="https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest/download/Playground-Mac.dmg">Mac (Apple Silicon and Intel)</a>
+        <a data-os="linux" href="https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest/download/Playground-Linux-amd64.deb">Linux .deb (Ubuntu, Debian)</a>
+        <a data-os="linux" href="https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest/download/Playground-Linux-x86_64.AppImage">Linux AppImage</a>
+      </div>
+      <p class="sub"><span id="ver"></span><a href="https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest" target="_blank" rel="noopener">What's new</a></p>
+    </section>
+
+    <div class="cards">
+      <section class="card" id="steps">
+        <h3>Installing</h3>
+        <div data-steps="win"><b>Windows</b><ol>
+          <li>Open <code>Playground-Windows-Setup.exe</code> from your Downloads.</li>
+          <li>If Windows says <i>"Windows protected your PC"</i>, click <b>More info</b>, then <b>Run anyway</b>. (The app is new, so Windows does not know it yet.)</li>
+          <li>Open <b>Playground</b> from the Start menu or the desktop.</li></ol></div>
+        <div data-steps="mac"><b>Mac</b><ol>
+          <li>Open <code>Playground-Mac.dmg</code> and drag <b>Playground</b> to <b>Applications</b>.</li>
+          <li>Open it. The first time, macOS blocks it: go to <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</li>
+          <li>If it says the app "is damaged", run this once in Terminal: <code>xattr -cr /Applications/Playground.app</code></li></ol></div>
+        <div data-steps="linux"><b>Linux</b><ol>
+          <li>Ubuntu/Debian: in the Downloads folder run <code>sudo apt install ./Playground-Linux-amd64.deb</code>, then open <b>Playground</b> from the app menu.</li>
+          <li>Other systems: <code>chmod +x Playground-Linux-x86_64.AppImage</code>, then run it. If FUSE is missing: <code>sudo apt install libfuse2t64</code> (or <code>libfuse2</code> on Ubuntu 22.04).</li></ol></div>
+        <details id="otherSteps"><summary>Steps for other computers</summary><div id="otherStepsBox"></div></details>
+      </section>
+
+      <section class="card">
+        <h3>Free and paid</h3>
+        <div class="feat">
+          <div><b>Always free</b><br>Code editor (C, C++, Java, Python), Practice problems, C++ STL guide, Algorithm animations</div>
+          <div><b>With a token</b><br>Visualize (flowcharts, step by step), Python notebook, Verilog and circuits, Git</div>
+        </div>
+        <p class="small">Every feature is free for the first <b>30 days</b>. After that:</p>
+        <div class="prices" id="prices"></div>
+        <p class="small" id="how"></p>
+        <p class="small">In the app: <b>Guide → Unlock all features…</b> shows your computer's code and where to paste the token.</p>
+      </section>
+
+      <section class="card">
+        <h3>Help</h3>
+        <p class="small">Something not working? Send a short message with a screenshot; your system details are filled in for you.</p>
+        <div class="btnrow"><a class="btn" id="report" href="#" target="_blank" rel="noopener">Report a problem on WhatsApp</a><a class="btn" href="index.html">Use it online instead</a></div>
+      </section>
+    </div>
+  </main>
+  <footer>Made by Mazharul Islam</footer>
+</div>
+<script src="features.js"></script>
+<script src="download.js"></script>
+</body>
+</html>

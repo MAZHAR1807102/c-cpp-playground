@@ -15,7 +15,7 @@
     whatsapp: '01628070522',          // also the "Send on WhatsApp" button (wa.me, with the country code 880)
     whatsappIntl: '8801628070522'
   };
-  const DOWNLOAD = 'https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest';
+  const DOWNLOAD = 'download.html';
   const NAMES = {
     visualize: 'Visualize (flowcharts and step-by-step runs)',
     notebook: 'Python notebook',
@@ -50,7 +50,7 @@
         <p>The website has the code editor, Practice, the C++ STL guide and Algorithms. The free <b>Playground desktop app</b>
         (Windows, Mac, Linux) also has Visualize, the Python notebook, Verilog and Git, and it works with no internet.</p>
         <p class="pgf-small">Every feature is free in the app for 30 days. After that the code editor stays free; the other features need a token.</p>
-        <div class="pgf-actions"><a class="btn primary" href="${DOWNLOAD}" target="_blank" rel="noopener">Download the app</a>${inline ? '' : '<button class="btn" type="button" data-pgf-close>Close</button>'}</div>`;
+        <div class="pgf-actions"><a class="btn primary" href="${DOWNLOAD}">Download the app</a>${inline ? '' : '<button class="btn" type="button" data-pgf-close>Close</button>'}</div>`;
     }
     let head;
     if (s.status === 'licensed') head = `<p class="pgf-ok">Unlocked ${s.until ? 'until ' + esc(fmtDate(s.until)) : 'for life'}. Thank you!</p>`;
@@ -143,8 +143,31 @@
     document.body.appendChild(n);
     setTimeout(() => n.remove(), 15000);
   }
-  function start() { fillLockedPage(); reminder(); }
+  function start() {
+    fillLockedPage(); reminder();
+    for (const a of document.querySelectorAll('a[data-report]')) a.href = reportLink();
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
-  window.PGFeatures = { allowed, ask, state: () => state(), NAMES, paidPage: id => PAGE_FEATURE[id] || null };
+  // a problem report on WhatsApp, with the details Mazhar needs already filled in
+  function reportLink() {
+    const lines = ['Playground problem report'];
+    if (D && D.appInfo) {
+      let i = {}; try { i = D.appInfo() || {}; } catch (_) {}
+      const s = state();
+      lines.push(`App: Playground ${i.version || '?'} (desktop)`, `Computer: ${i.os || '?'}`,
+        `Page: ${document.body.dataset.page || location.pathname.split('/').pop()}`,
+        `Licence: ${s.status}${s.daysLeft != null ? ' (' + s.daysLeft + ' days left)' : ''}${s.until ? ' until ' + s.until : ''}`, `Computer code: ${s.device || '?'}`);
+    } else {
+      const ua = navigator.userAgent;
+      const os = /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Linux/.test(ua) ? 'Linux' : 'unknown';
+      const br = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'browser';
+      lines.push('Where: the website', `Computer: ${os}, ${br}`, `Page: ${location.pathname.split('/').pop() || 'index.html'}`);
+    }
+    lines.push('', 'What happened:', '', 'What I expected:', '', '(Please attach a screenshot.)');
+    return 'https://wa.me/' + PAYMENT.whatsappIntl + '?text=' + encodeURIComponent(lines.join('\n'));
+  }
+  if (D && D.onMenu) D.onMenu(a => { if (a === 'report') window.open(reportLink(), '_blank'); });
+
+  window.PGFeatures = { allowed, ask, state: () => state(), NAMES, paidPage: id => PAGE_FEATURE[id] || null, PAYMENT, reportLink };
 })();
