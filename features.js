@@ -99,14 +99,17 @@
     dlg.remove(); dlg = null;
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }
-  function ask(name) {
+  function show(html, label) {
     close();
     lastFocus = document.activeElement;
     dlg = document.createElement('div');
     dlg.className = 'pgf-back';
-    dlg.innerHTML = `<div class="pgf-dlg" role="dialog" aria-modal="true" aria-label="Unlock">${content(name, false)}</div>`;
+    dlg.innerHTML = `<div class="pgf-dlg" role="dialog" aria-modal="true" aria-label="${label}">${html}</div>`;
     document.body.appendChild(dlg);
     wire(dlg);
+  }
+  function ask(name) {
+    show(content(name, false), 'Unlock');
     dlg.addEventListener('pointerdown', e => { if (e.target === dlg) close(); });
     const first = dlg.querySelector('.pgf-token, .btn.primary'); if (first) first.focus();
   }
@@ -143,8 +146,56 @@
     document.body.appendChild(n);
     setTimeout(() => n.remove(), 15000);
   }
+  /* ---------- the website: the app's download, offered in the header and once per visit ---------- */
+  const REL = 'https://github.com/MAZHAR1807102/c-cpp-playground/releases/latest/download/';
+  const ua = navigator.userAgent, plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+  const mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (/Mac/.test(plat) && navigator.maxTouchPoints > 1);
+  // the installer for this computer: { os, name, href } (href: the download page when the computer is not known)
+  function osDownload() {
+    const os = mobile ? null : /Win/i.test(plat + ua) ? 'win' : /Mac/i.test(plat + ua) ? 'mac' : /Linux|X11/i.test(plat + ua) && !/CrOS/.test(ua) ? 'linux' : null;
+    const file = { win: 'Playground-Windows-Setup.exe', mac: 'Playground-Mac.dmg', linux: 'Playground-Linux-amd64.deb' }[os];
+    return { os, name: { win: 'Windows', mac: 'Mac', linux: 'Linux' }[os] || '', href: file ? REL + file : DOWNLOAD };
+  }
+  const DL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>';
+  const onDownloadPage = () => /download\.html$/.test(location.pathname);
+  function headerButton() {
+    const box = document.querySelector('header .hright');
+    if (D || mobile || !box || onDownloadPage() || box.querySelector('.pgf-get')) return;
+    const a = document.createElement('a');
+    a.className = 'pgf-get'; a.href = DOWNLOAD;
+    a.title = 'The free desktop app: works with no internet, and has Visualize, the notebook, Verilog and Git';
+    a.innerHTML = DL_ICON + '<span>Download app</span>';
+    box.prepend(a);
+  }
+  function offerApp() {
+    if (D || mobile || onDownloadPage() || document.getElementById('pgfPage')) return;
+    try { if (sessionStorage.getItem('pg.appOffer')) return; sessionStorage.setItem('pg.appOffer', '1'); } catch (_) { return; }
+    setTimeout(() => {
+      if (dlg) return;   // another dialog is open: not now
+      const d = osDownload();
+      show(`<h2>Get the free Playground app</h2>
+        <p>Everything on this website and more, on your own computer.</p>
+        <ul class="pgf-list"><li>Works with <b>no internet</b>: at home, in the lab and in the exam hall</li>
+          <li><b>Visualize</b>: see your code as a flowchart and run it step by step</li>
+          <li><b>Python notebook</b>, <b>Verilog</b> and <b>Git</b></li>
+          <li>Every feature <b>free for 30 days</b></li></ul>
+        <div class="pgf-actions"><a class="btn primary pgf-big" href="${d.href}" data-pgf-dl>${DL_ICON}${d.name ? 'Download for ' + d.name : 'Download the app'}</a>
+          <a class="btn" href="${DOWNLOAD}">Other computers</a><button class="btn" type="button" data-pgf-close>Not now</button></div>`, 'Get the app');
+      const big = dlg.querySelector('[data-pgf-dl]');
+      if (d.os) big.addEventListener('click', () => setTimeout(() => {
+        close();
+        const n = document.createElement('div');
+        n.className = 'pgf-toast';
+        n.innerHTML = 'Downloading Playground… <a class="btn" href="' + DOWNLOAD + '">How to install</a><button class="pgf-x" type="button" aria-label="Close">×</button>';
+        n.querySelector('.pgf-x').onclick = () => n.remove();
+        document.body.appendChild(n);
+        setTimeout(() => n.remove(), 20000);
+      }, 300));
+    }, 1500);
+  }
+
   function start() {
-    fillLockedPage(); reminder();
+    fillLockedPage(); reminder(); headerButton(); offerApp();
     for (const a of document.querySelectorAll('a[data-report]')) a.href = reportLink();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
@@ -169,5 +220,5 @@
   }
   if (D && D.onMenu) D.onMenu(a => { if (a === 'report') window.open(reportLink(), '_blank'); });
 
-  window.PGFeatures = { allowed, ask, state: () => state(), NAMES, paidPage: id => PAGE_FEATURE[id] || null, PAYMENT, reportLink };
+  window.PGFeatures = { allowed, ask, state: () => state(), NAMES, paidPage: id => PAGE_FEATURE[id] || null, PAYMENT, reportLink, osDownload };
 })();
